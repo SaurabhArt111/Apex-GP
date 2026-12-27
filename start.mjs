@@ -14,7 +14,7 @@ const types = {
 const root = new URL('./dist/', import.meta.url);
 const args = process.argv.slice(2);
 const lan = args.includes('--lan');
-const port = Number(args.find(a => a !== '--lan') || process.env.PORT || 8000);
+const port = Number(args.find(a => a !== "--lan") || process.env.PORT || 8000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   console.error('Choose a port between 1 and 65535.');
   process.exit(1);

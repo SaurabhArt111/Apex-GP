@@ -43,11 +43,21 @@ export function buildTrack(id){
  }
  const sample=(s,d=0)=>{
   let u=mod(s,L)/ds,i=Math.floor(u),f=u-i,a=at(i),b=at(i+1),tx=mix(a.tx,b.tx,f),tz=mix(a.tz,b.tz,f);
-  return {x:mix(a.x,b.x,f)-tz*d,z:mix(a.z,b.z,f)+tx*d,y:mix(a.y,b.y,f),tx,tz,dy:mix(a.dy,b.dy,f),angle:Math.atan2(tx,-tz),k:mix(a.k,b.k,f)};
+  return {limit:mix(a.limit,b.limit,f),line:mix(a.line,b.line,f),x:mix(a.x,b.x,f)-tz*d,z:mix(a.z,b.z,f)+tx*d,y:mix(a.y,b.y,f),tx,tz,dy:mix(a.dy,b.dy,f),angle:Math.atan2(tx,-tz),k:mix(a.k,b.k,f)};
  };
  const xs=samples.map(p=>p.x),zs=samples.map(p=>p.z),left=Math.min(...xs),top=Math.min(...zs),w=Math.max(...xs)-left,h=Math.max(...zs)-top;
  const map=s=>{const p=near(s);return [(p.x-left)/w,(p.z-top)/h]};
  return {...data,id,L,N,ds,at,samples,near,sample,index,map,w,h};
+}
+// Standing water: fixed patches [distance, offset, half length, half width]. The road shader, spray and ripples all read this list.
+export function puddles(track){
+ const list=[],every=[210,74,330][track.id];
+ for(let s=95,i=0;s<track.L-60;s+=every*(.7+.6*mod(Math.sin(i*12.9898)*43758.5,1)),i++){
+  const a=mod(Math.sin(i*78.233+track.id)*43758.5,1),b=mod(Math.sin(i*39.425+track.id*3)*24634.6,1);
+  const side=a<.5?-1:1,wide=track.id===1?1.5+b*1.9:1.1+b*.9;
+  list.push([s,side*(track.id===1?2.4+a*4.2:5.4+b*1.4),5+b*9,wide]);
+ }
+ return list;
 }
 export const tracks=circuits.map((_,i)=>buildTrack(i));
 // Numbered corners, found from curvature: one entry at the apex of each bend.
@@ -87,13 +97,13 @@ export class Race{
    this.humans=this.cars.slice(0,this.players);this.sort();
  }
  sort(){
-   this.order=this.cars.slice().sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:a.finish?-1:b.finish?1:b.s-a.s);
+   this.order=this.cars.slice().sort((a,b)=>a.finish&&b.finish?a.finish-b.finish||a.id-b.id:a.finish?-1:b.finish?1:b.s-a.s||a.id-b.id);
    this.order.forEach((c,i)=>c.rank=i+1);
  }
  // Where to draw a car: between the last two physics steps, so motion stays even at any refresh rate.
  view(c,a=this.alpha??1){
   const p=c.prev;
-  if(!p||Math.abs(c.s-p.s)>2||Math.abs(c.d-p.d)>.5)return c;
+  if(!p||Math.abs(c.s-p.s)>4||Math.abs(c.d-p.d)>2)return c;
   return {s:mix(p.s,c.s,a),d:mix(p.d,c.d,a),yaw:mix(p.yaw,c.yaw,a)};
  }
  shift(c,dir){
@@ -102,33 +112,54 @@ export class Race{
   c.gear=clamp(c.gear+dir,1,8);c.shift=.085;
  }
  reset(c){
-  if(!c||c.finish||this.count>0)return;
-  c.s-=5;c.v=Math.min(c.v,16);c.yaw=c.steer=c.d=0;c.gear=1;c.hit=.8;
-  c.s=Math.max(c.s,c.lap?c.lap*this.track.L:-150);c.prompt='Back on track';c.promptTime=1;
+  if(!c||c.finish||this.count>0||c.away)return;
+  c.s=Math.max(c.s-5,c.lap?c.lap*this.track.L:-150);
+  // Rejoin in the clearest lane, and pass through other cars for a moment instead of landing on one.
+  const room=d=>this.cars.reduce((m,o)=>o===c||o.gone?m:Math.min(m,Math.abs(this.delta(o.s-c.s))+(Math.abs(o.d-d)<2.4?0:40)),99);
+  c.d=[0,-3.6,3.6].reduce((a,b)=>room(b)>room(a)+4?b:a);
+  c.v=Math.min(c.v,16);c.yaw=c.steer=0;c.gear=1;c.hit=.8;c.soft=2;c.prev=null;c.jump=(c.jump||0)+1;
+  c.prompt='Back on track';c.promptTime=1;
  }
  delta(s){const L=this.track.L;return mod(s+L/2,L)-L/2}
  ai(c,p,dt){
    let target=p.line*.68,pace=p.limit*c.pace;
    const slot=Math.max(0,1-this.t/5);
    if(this.t<c.reflex)return {gas:0,brake:0,steer:0};
-   let closest=40;
+   let ahead=null,closest=42;
    for(let o of this.cars){
-    if(o===c||o.finish||o.gone)continue;
-    let dist=this.delta(o.s-c.s);
-    if(dist>-.1&&dist<closest&&Math.abs(c.d-o.d)<3.2){
-      closest=dist;
-      target=o.d>0?o.d-3.45:o.d+3.45;
-      if(dist<12&&Math.abs(c.d-o.d)<2.35)pace=Math.min(pace,o.v+Math.max(-9,(dist-7)*1.8));
-    }
+    if(o===c||o.gone)continue;
+    const dist=this.delta(o.s-c.s);
+    if(dist>.5&&dist<closest&&Math.abs(o.d-c.d)<3.1&&o.v<c.v+4){closest=dist;ahead=o}
    }
-   target=clamp(target,-5.9,5.9);
-   if(slot>.72)target=c.d;
+   if(ahead){
+    // Pick a side once and keep it until the pass is over. Re-choosing every step is what made cars weave.
+    if(c.pass!==ahead.id){c.pass=ahead.id;c.side=ahead.d>.4?-1:ahead.d<-.4?1:(p.line>ahead.d?1:-1)}
+    if(Math.abs(ahead.d+c.side*3.4)>5.9)c.side=-c.side;
+    c.passTime=1.2;
+   }else if((c.passTime=(c.passTime||0)-dt)<=0)c.pass=-1;
+   const rival=this.cars[c.pass];
+   if(rival&&!rival.gone&&Math.abs(this.delta(rival.s-c.s))<34){
+    target=rival.d+c.side*3.4;
+    const dist=this.delta(rival.s-c.s);
+    if(dist>0&&dist<16&&Math.abs(c.d-rival.d)<2.4)pace=Math.min(pace,rival.v+Math.max(-9,(dist-7.5)*1.6));
+   }
+   // Leave a car's width to anyone alongside.
+   for(let o of this.cars){
+    if(o===c||o.gone||Math.abs(this.delta(o.s-c.s))>6.2)continue;
+    const gap=o.d-c.d;
+    if(gap>=0&&gap<5)target=Math.min(target,o.d-2.75);else if(gap<0&&gap>-5)target=Math.max(target,o.d+2.75);
+   }
+   if(c.finish)pace=Math.min(pace,38);
+   target=clamp(target,-6.3,6.3);
+   c.aim=mix(c.aim??c.d,target,Math.min(1,dt*3.2));target=c.aim;
+   if(slot>.72){target=c.d;c.aim=c.d}
    let yaw=clamp((target-c.d)/Math.max(9,c.v*.50),-.205,.205);
    c.yaw=mix(c.yaw,yaw,Math.min(1,dt*5.1));
    return {gas:clamp((pace-c.v)*.47,0,1)*Math.min(1,c.pace+.09),brake:clamp((c.v-pace)*.25,0,1),steer:p.k*50};
  }
  drive(c,inp,dt){
-   const T=this.track,p=T.near(c.s),pilot=c.human&&!c.finish;
+   c.soft=Math.max(0,(c.soft||0)-dt);
+   const T=this.track,p=T.sample(c.s),pilot=c.human&&!c.finish;
    const off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>7.7&&!off;
    const drive=pilot?inp:this.ai(c,p,dt);
    let {gas,brake,steer}=drive;
@@ -152,13 +183,12 @@ export class Race{
      if(assist===2&&c.v>p.limit*.92){brake=Math.max(brake,clamp((c.v-p.limit*.92)*.33,0,1))}
      c.slip=clamp((Math.abs(force)-grip)/22,0,1);
    }
-   if(c.finish){gas=0;brake=.48}
    c.brake=brake;c.gas=gas*(1-brake);
    c.boost=pilot&&drive.boost&&c.energy>(c.boost?.001:1.5)&&gas>.2&&brake<.1;
    c.energy=clamp(c.energy+dt*(c.boost?-18:brake*13+(gas<.3?3:.65)),0,100);
    let draft=false;
    for(let o of this.cars){
-    if(o===c||o.finish||o.gone)continue;
+    if(o===c||o.gone)continue;
     let gap=this.delta(o.s-c.s);
     if(gap>5&&gap<27&&Math.abs(o.d-c.d)<2.15&&c.v>31)draft=true;
    }
@@ -173,9 +203,12 @@ export class Race{
    c.v=clamp(c.v+dt*(c.gas*motor+(c.boost?4.9:0)+(draft?2:0)-brake*(off?15:30+.0011*c.v*c.v)-drag-9.8*p.dy),0,99);
    c.d+=Math.sin(c.yaw)*c.v*dt;
    c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23);
+   c.scrape=0;
    if(Math.abs(c.d)>13.55){
-    c.d=Math.sign(c.d)*13.54;c.yaw=-Math.sign(c.d)*.16;
-    if(c.hit<=0){c.v*=.62;c.flash=.22;c.hit=.55}
+    const q=Math.sign(c.d),into=Math.max(0,q*Math.sin(c.yaw)*c.v);
+    c.d=q*13.55;c.yaw=-q*Math.min(.12,.02+Math.abs(c.yaw)*.3);
+    c.v=Math.max(0,c.v-into*1.1-dt*9);c.scrape=1;
+    if(into>2.5&&c.hit<=0){c.flash=.22;c.hit=.55;c.knock=Math.min(1,into/16)}
    }
    if(!c.finish&&c.s>=(c.lap+1)*T.L){
     const cross=this.t-(c.s-(c.lap+1)*T.L)/Math.max(1,c.v);
@@ -188,15 +221,21 @@ export class Race{
     if(c.lap>=this.laps)c.finish=cross;
    }
  }
- // Dead reckoning for cars simulated on another computer, easing out the latest correction.
+ // Cars driven on another computer: carry on from their last report, and ease out the difference when a new one lands.
  coast(c,dt){
-  if(c.gone||c.finish)return;
-  const e=c.err||(c.err={s:0,d:0}),k=Math.min(1,dt*10);
-  c.s+=c.v*Math.cos(c.yaw)*dt+e.s*k;c.d+=e.d*k;e.s*=1-k;e.d*=1-k;
-  c.flash=Math.max(0,c.flash-dt);
+  c.soft=Math.max(0,(c.soft||0)-dt);c.flash=Math.max(0,c.flash-dt);
+  if(c.gone)return;
+  c.quiet=(c.quiet||0)+dt;
+  // No report for a while: slow the car down gently instead of letting it run on into the scenery.
+  if(c.quiet>.6){c.v=Math.max(0,c.v-dt*22);c.yaw*=Math.exp(-dt*4)}
+  else c.v=clamp(c.v+(c.accel||0)*dt,0,99);
+  const e=c.err||(c.err={s:0,d:0,yaw:0}),k=1-Math.exp(-dt*9),p=this.track.sample(c.s);
+  c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23)+e.s*k;
+  c.d=clamp(c.d+Math.sin(c.yaw)*c.v*dt*(c.quiet<.25?1:0)+e.d*k,-13.55,13.55);
+  c.yaw+=(e.yaw||0)*k;e.s*=1-k;e.d*=1-k;e.yaw=(e.yaw||0)*(1-k);
  }
  step(dt,inputs){
-  if(this.done)return;
+  if(this.done&&!this.lap2)return;
   if(this.count>0){this.count-=dt;return}
   this.t+=dt;
   const mine=c=>!this.owned||this.owned.has(c.id);
@@ -204,25 +243,36 @@ export class Race{
    c.prev={s:c.s,d:c.d,yaw:c.yaw};
    if(mine(c))this.drive(c,inputs[c.id],dt);else this.coast(c,dt);
   }
-  // Another player's car is only moved by its owner, never by our collision response.
-  const remote=this.owned?this.cars.filter(c=>!mine(c)).map(c=>[c,c.s,c.d,c.v,c.yaw]):[];
+  // Contact: overlapping cars are eased apart over several steps and trade speed once, so they rub instead of jumping.
+  const LEN=5.05,WID=2.06;
   for(let i=0;i<this.cars.length;i++)for(let j=i+1;j<this.cars.length;j++){
-    let a=this.cars[i],b=this.cars[j],ds=this.delta(b.s-a.s),dd=b.d-a.d;
-    if(a.finish||b.finish||a.gone||b.gone||Math.abs(ds)>=5.05||Math.abs(dd)>=2.05)continue;
-    if(Math.abs(ds)>3.7&&Math.abs(dd)<1.78){
-      let f=ds>0?b:a,r=ds>0?a:b;
-      let impact=Math.max(0,r.v-f.v);
-      r.v=Math.max(0,Math.min(r.v,f.v-.8));f.v+=impact*.1;
-      r.s=Math.max(r.s-5.06+Math.abs(ds),r.lap?this.track.L*r.lap:-200);
-      if(impact>4&&r.hit<=0){r.flash=.19;r.hit=.32}
+    const a=this.cars[i],b=this.cars[j];
+    if(a.gone||b.gone||a.soft>0||b.soft>0)continue;
+    const ds=this.delta(b.s-a.s),dd=b.d-a.d,px=LEN-Math.abs(ds),py=WID-Math.abs(dd);
+    if(px<=0||py<=0)continue;
+    // Another player's car is only ever moved by its owner; each side takes its own half of the push.
+    const am=mine(a),bm=mine(b),knock=(c,x)=>{if(c.hit<=0){c.hit=.4;c.flash=x>.25?.16:0;c.knock=x}};
+    if(px*.42<py){
+      const f=ds>0?b:a,r=ds>0?a:b,closing=r.v-f.v,push=px*Math.min(1,dt*9)*.5;
+      if(mine(f))f.s+=push;
+      if(mine(r))r.s-=push;
+      if(closing>0){
+        const share=closing*.55;
+        if(mine(r))r.v=Math.max(0,r.v-share);
+        if(mine(f))f.v=Math.min(99,f.v+share);
+        if(closing>2.5){if(mine(r))knock(r,Math.min(1,closing/18));if(mine(f))knock(f,Math.min(1,closing/22))}
+      }
     }else{
-      let m=(2.06-Math.abs(dd))*.51*Math.sign(dd||1);
-      a.d=clamp(a.d-m,-13.54,13.54);b.d=clamp(b.d+m,-13.54,13.54);
-      a.yaw-=m*.038;b.yaw+=m*.038;
-      for(let c of [a,b])if(c.hit<=0){c.v*=.96;c.hit=.35;c.flash=.12}
+      const q=Math.sign(dd||1),push=py*Math.min(1,dt*11)*.5,va=Math.sin(a.yaw)*a.v,vb=Math.sin(b.yaw)*b.v,closing=q*(va-vb);
+      if(am)a.d=clamp(a.d-q*push,-13.55,13.55);
+      if(bm)b.d=clamp(b.d+q*push,-13.55,13.55);
+      if(closing>0){
+        if(am){a.yaw-=q*closing*.55/Math.max(12,a.v);a.v=Math.max(0,a.v-closing*.12)}
+        if(bm){b.yaw+=q*closing*.55/Math.max(12,b.v);b.v=Math.max(0,b.v-closing*.12)}
+        if(closing>1.5){if(am)knock(a,Math.min(1,closing/12));if(bm)knock(b,Math.min(1,closing/12))}
+      }
     }
   }
-  for(const [c,s,d,v,yaw] of remote)Object.assign(c,{s,d,v,yaw});
   this.sort();
   let c=this.humans[0];
   if(this.trial&&!c.finish&&this.recording.length<=Math.floor((this.t-c.lapStart)*10)){

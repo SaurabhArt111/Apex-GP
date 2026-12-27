@@ -1,30 +1,197 @@
-// Browser side of online racing: the connection, and copying car state in and out of a Race.
-export class Net{
-  constructor(on){this.on=on;this.ws=null;this.room=null;this.last=0}
-  open(first){
-    this.close();
-    let ws;
-    try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')}catch{return this.on({t:'closed'})}
-    this.ws=ws;
-    ws.onopen=()=>this.send(first);
-    ws.onmessage=e=>{if(this.ws!==ws)return;const m=JSON.parse(e.data);if(m.t==='room')this.room=m;this.on(m)};
-    ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.room=null;this.on({t:'closed'})};
-  }
-  send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}
-  close(){const ws=this.ws;this.ws=null;this.room=null;ws?.close()}
-  // 30 updates a second for the cars this computer is responsible for.
-  publish(race,now){
-    if(now-this.last<33)return;
-    this.last=now;
-    const r=v=>Math.round(v*1000)/1000;
-    this.send({t:'state',cars:[...race.owned].map(id=>{const c=race.cars[id];return [id,r(c.s),r(c.d),r(c.v),r(c.yaw),r(c.steer),c.gear,r(c.brake),c.boost?1:0,r(c.finish),c.lap,Number.isFinite(c.best)?r(c.best):null,r(c.last)]})});
+// Online racing. Two ways to connect, one set of messages for the game:
+//  - SocketLink talks to server/rooms.mjs (node start.mjs --lan, or any Node host).
+//  - ClaudeLink uses the live room of a shared Claude artifact, so no server is needed there.
+// Every player drives their own car, all share one race clock, and AI cars are driven by the host.
+import {clamp} from './simulation.js';
+
+export const MAX_PLAYERS=8,MAX_CARS=12;
+const int=(v,a,b,f)=>Number.isInteger(v)&&v>=a&&v<=b?v:f, pick=(v,list,f)=>list.includes(v)?v:f;
+export const cleanDriver=m=>({name:(String(m?.name||'').replace(/[\u0000-\u001f\u007f]/g,'').trim()||'Driver').slice(0,13),color:int(m?.color,0,7,0),num:int(m?.num,1,99,7)});
+export const cleanOptions=(m,o={track:0,laps:3,ai:5,skill:1,open:1})=>({track:int(m?.track,0,2,o.track),laps:pick(m?.laps,[1,2,3,5,10],o.laps),ai:pick(m?.ai,[0,3,5,7,9],o.ai),skill:int(m?.skill,0,2,o.skill),open:int(m?.open,0,1,o.open)});
+// id, s, d, v, yaw, steer, gear, brake, boost, finish, lap, best, last, jump
+const FIELDS=14;
+export const cleanCars=(cars,mayDrive)=>!Array.isArray(cars)?[]:cars.slice(0,MAX_CARS+8).filter(c=>Array.isArray(c)&&c.length===FIELDS&&c.every((v,i)=>i===11&&v===null||Number.isFinite(v))
+  &&Math.abs(c[2])<=13.6&&c[3]>=0&&c[3]<=100&&Math.abs(c[4])<=1&&Math.abs(c[1])<1e6&&mayDrive(c[0]));
+export const newCode=()=>Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
+export const fitAI=(opts,players)=>({...opts,ai:Math.min(opts.ai,MAX_CARS-players)});
+
+export function packState(race){
+  const r=v=>Math.round(v*1000)/1000;
+  return {rt:r(race.t),cars:[...race.owned].map(id=>{const c=race.cars[id];return [id,r(c.s),r(c.d),r(c.v),r(c.yaw),r(c.steer),c.gear,r(c.brake),c.boost?1:0,r(c.finish),c.lap,Number.isFinite(c.best)?r(c.best):null,r(c.last),c.jump||0]})};
+}
+// A report describes the past. Move it forward to the present using its own speed, then ease the car onto that point.
+export function applyState(race,{rt,cars}){
+  for(const [id,s,d,v,yaw,steer,gear,brake,boost,finish,lap,best,last,jump] of cars){
+    const c=race.cars[id];if(!c||race.owned?.has(id))continue;
+    if(c.seen!==undefined&&rt<=c.seen)continue;
+    const gap=c.seen===undefined?0:rt-c.seen,age=clamp(race.t-rt,0,.45);
+    c.accel=gap>.01&&gap<.5?clamp((v-c.lastV)/gap,-45,16):0;
+    c.seen=rt;c.lastV=v;c.quiet=0;c.away=false;
+    const p=race.track.sample(s),now=s+(v*age+.5*c.accel*age*age)*Math.cos(yaw)/clamp(1-d*p.k,.78,1.23),side=clamp(d+Math.sin(yaw)*v*Math.min(age,.2),-13.55,13.55);
+    const ds=now-c.s,dd=side-c.d,far=Math.abs(ds)>18||Math.abs(dd)>9||jump!==(c.jump||0);
+    if(far){c.s=now;c.d=side;c.yaw=yaw;c.err={s:0,d:0,yaw:0};c.prev=null;if(jump!==(c.jump||0))c.soft=2}
+    else c.err={s:ds,d:dd,yaw:yaw-c.yaw};
+    if(brake>.1||c.accel<0)c.accel=Math.min(c.accel,0);
+    Object.assign(c,{v:clamp(v+c.accel*age,0,99),steer,gear,brake,boost:!!boost,finish,lap,best:best??Infinity,last,jump});
   }
 }
-export function applyState(race,cars){
-  for(const [id,s,d,v,yaw,steer,gear,brake,boost,finish,lap,best,last] of cars){
-    const c=race.cars[id];if(!c||race.owned.has(id))continue;
-    const ds=s-c.s,dd=d-c.d;
-    if(Math.abs(ds)>20){c.s=s;c.d=d;c.err={s:0,d:0};c.prev=null}else c.err={s:ds,d:dd};
-    Object.assign(c,{v,yaw,steer,gear,brake,boost:!!boost,finish,lap,best:best??Infinity,last});
+// Remembers the most trustworthy (fastest) clock samples.
+class Clock{
+  constructor(){this.samples=[];this.offset=0;this.rtt=0}
+  add(sent,theirs,now=Date.now()){
+    const rtt=now-sent;if(rtt<0||rtt>4000)return;
+    this.samples.push({rtt,offset:theirs+rtt/2-now});if(this.samples.length>12)this.samples.shift();
+    const best=this.samples.reduce((a,b)=>b.rtt<a.rtt?b:a);
+    this.offset=this.samples.length<3?best.offset:this.offset+(best.offset-this.offset)*.35;this.rtt=best.rtt;
   }
+  now(){return Date.now()+this.offset}
+}
+
+class SocketLink{
+  constructor(net){this.net=net;this.token=null;this.tries=0}
+  open(first){
+    let ws;
+    try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')}catch{return this.net.on({t:'closed'})}
+    this.ws=ws;
+    ws.onopen=()=>{this.tries=0;this.send(first);this.ping();this.timer=setInterval(()=>this.ping(),1000)};
+    ws.onmessage=e=>{
+      if(this.ws!==ws)return;
+      let m;try{m=JSON.parse(e.data)}catch{return}
+      if(m.t==='pong')return this.net.clock.add(m.c,m.s);
+      if(m.t==='token'){this.token=m.token;return}
+      this.net.receive(m);
+    };
+    ws.onclose=()=>{
+      if(this.ws!==ws)return;
+      clearInterval(this.timer);this.ws=null;
+      // A dropped connection mid-race is retried for 20 seconds. The room keeps the seat.
+      if(this.token&&this.net.racing&&this.tries++<14){this.net.on({t:'reconnecting'});this.retry=setTimeout(()=>this.open({t:'resume',token:this.token}),Math.min(2000,300*this.tries));return}
+      this.net.room=null;this.net.on({t:'closed'});
+    };
+  }
+  ping(){this.send({t:'ping',c:Date.now()})}
+  send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}
+  close(){clearInterval(this.timer);clearTimeout(this.retry);const ws=this.ws;this.ws=null;this.token=null;if(ws){try{ws.send('{"t":"leave"}')}catch{}ws.close()}}
+}
+
+// One shared "record" written by the host lists the players, the options and the start time. Everything travels as presence.
+class ClaudeLink{
+  constructor(net,api){this.net=net;this.api=api}
+  rooms(){return this.api.peers().filter(p=>!p.sameTab&&p.presence?.open).map(p=>p.presence.open).filter(o=>/^[A-Z]{4}$/.test(o?.code)).map(o=>({code:o.code,n:int(o.n,1,MAX_PLAYERS,1),track:int(o.track,0,2,0),host:cleanDriver({name:o.host}).name}))}
+  async open(m){
+    this.driver=cleanDriver(m);
+    if(m.t==='list')return this.net.receive({t:'rooms',rooms:this.rooms()});
+    if(m.t==='quick'){const r=this.rooms().find(r=>r.n<MAX_PLAYERS);m=r?{...m,t:'join',code:r.code}:{...m,t:'create'}}
+    const code=m.t==='create'?newCode():m.code;
+    try{
+      const room=await this.api.join('apex-'+code.toLowerCase());
+      if(this.closed)return room.leave();
+      this.r=room;this.code=code;this.rec=null;this.sent={};this.gone=new Set();
+      await room.presence({driver:this.driver});
+      this.off=room.onPeers(()=>this.refresh(),()=>this.lost());
+      this.timer=setInterval(()=>this.tick(),700);
+      if(m.t==='create'){await this.meReady();this.rec={ep:1,host:this.me,code,opts:cleanOptions(m.opts),started:0,players:[]};this.publish()}
+      else this.deadline=setTimeout(()=>{if(!this.rec){this.net.on({t:'error',msg:'No room with that code is open right now'})}},5000);
+      this.refresh();
+    }catch(e){this.net.on({t:'error',msg:e?.code==='not_permitted'||e?.code==='not_granted'?'You need to be signed in and invited to this page to race online':'Could not open the room. Try again.'})}
+  }
+  get me(){return this.r?.peers().find(p=>p.sameTab)?.peer}
+  async meReady(){for(let i=0;i<60&&!this.me;i++)await new Promise(r=>setTimeout(r,100))}
+  lost(){if(!this.closed){this.net.room=null;this.net.on({t:'closed'})}}
+  publish(){if(this.rec?.host===this.me)this.r.presence({rec:this.rec});this.list()}
+  list(){
+    const r=this.rec,open=r&&r.host===this.me&&!r.started&&r.opts.open&&r.players.length<MAX_PLAYERS?{code:r.code,n:Math.max(1,r.players.length),track:r.opts.track,host:this.driver.name}:null;
+    const k=JSON.stringify(open);if(k!==this.listed){this.listed=k;this.api.presence({open}).catch(()=>{})}
+  }
+  tick(){
+    if(!this.r)return;
+    this.pingId=(this.pingId||0)+1;this.pingAt=Date.now();
+    if(this.rec&&this.rec.host!==this.me)this.r.presence({ping:[this.pingId,this.pingAt]});
+    this.refresh();
+  }
+  refresh(){
+    const me=this.me;if(!me||!this.r)return;
+    const peers=this.r.peers().filter(p=>p.kind!=='agent'),here=new Map(peers.map(p=>[p.peer,p]));
+    for(const p of peers){
+      const q=p.presence?.rec;
+      if(!q||q.host!==p.peer||!Array.isArray(q.players)||!Number.isInteger(q.ep))continue;
+      if(!this.rec||q.ep>this.rec.ep||q.ep===this.rec.ep&&(q.host===this.rec.host?!p.sameTab:q.host<this.rec.host))
+        this.rec={ep:q.ep,host:q.host,code:this.code,opts:cleanOptions(q.opts),started:Number.isFinite(q.started)?q.started:0,race:Array.isArray(q.race)?q.race.slice(0,MAX_PLAYERS).map(x=>({peer:String(x?.peer),driver:cleanDriver(x?.driver)})):null,players:q.players.slice(0,MAX_PLAYERS).map(x=>({peer:String(x?.peer),driver:cleanDriver(x?.driver)}))};
+    }
+    const rec=this.rec;if(!rec)return;
+    clearTimeout(this.deadline);
+    // The host left: the first remaining player on the list takes over.
+    if(!here.has(rec.host)){
+      const heir=rec.players.find(p=>here.has(p.peer));
+      if(heir?.peer!==me)return;
+      rec.host=me;rec.ep++;rec.players=rec.players.filter(p=>here.has(p.peer));this.publish();
+      if(rec.started&&this.playing===rec.started)this.net.receive({t:'host'});
+    }
+    const host=rec.host===me;
+    if(host){
+      const before=JSON.stringify(rec.players),keep=rec.players.filter(p=>here.has(p.peer));
+      for(const p of peers)if(p.presence?.driver&&keep.length<MAX_PLAYERS&&!keep.some(k=>k.peer===p.peer))keep.push({peer:p.peer,driver:null});
+      for(const k of keep)k.driver=cleanDriver(here.get(k.peer).presence.driver);
+      rec.players=keep;if(JSON.stringify(keep)!==before||!here.get(me).presence.rec)this.publish();
+      const pong={};let any=false;
+      for(const p of peers)if(!p.sameTab&&Array.isArray(p.presence?.ping)){const [n,c]=p.presence.ping;if(this.sent[p.peer]!==n){this.sent[p.peer]=n;this.pongs={...this.pongs,[p.peer]:[n,c,Date.now()]};any=true}}
+      if(any){for(const k in this.pongs)if(here.has(k))pong[k]=this.pongs[k];this.pongs=pong;this.r.presence({pong})}
+      this.net.clock.offset=0;
+    }else{
+      const back=here.get(rec.host)?.presence?.pong?.[me];
+      if(Array.isArray(back)&&back[0]===this.pingId&&back[0]!==this.gotPong){this.gotPong=back[0];this.net.clock.add(this.pingAt,back[2])}
+    }
+    if(rec.started&&rec.race){
+      const you=rec.race.findIndex(p=>p.peer===me);
+      if(this.playing!==rec.started){
+        if(you<0)return this.tell(rec,me,host);
+        this.playing=rec.started;this.gone=new Set();this.stamp={};
+        this.net.receive({t:'start',you,host,at:rec.started,opts:rec.opts,drivers:rec.race.map(p=>p.driver)});
+      }
+      rec.race.forEach((p,id)=>{
+        const st=here.get(p.peer)?.presence?.st;
+        if(!here.has(p.peer)){if(!this.gone.has(id)){this.gone.add(id);this.net.receive({t:'gone',id})}}
+        else if(id!==you&&st&&st.k===rec.started&&Number.isFinite(st.rt)&&this.stamp[id]!==st.rt){this.stamp[id]=st.rt;
+          this.net.receive({t:'state',rt:st.rt,cars:cleanCars(st.cars,n=>n===id||p.peer===rec.host&&n>=rec.race.length)})}
+      });
+    }else{this.playing=0;this.tell(rec,me,host)}
+  }
+  tell(rec,me,host){
+    const m={t:'room',code:rec.code,you:rec.players.findIndex(p=>p.peer===me),host,started:!!rec.started,opts:rec.opts,players:rec.players.map(p=>p.driver)};
+    const k=JSON.stringify(m);if(k!==this.told){this.told=k;this.net.receive(m)}
+  }
+  send(m){
+    const rec=this.rec,host=rec?.host===this.me;
+    if(m.t==='state'){if(this.playing)this.r?.presence({st:{k:this.playing,rt:m.rt,cars:m.cars}}).catch(()=>{})}
+    else if(m.t==='list')this.net.receive({t:'rooms',rooms:this.rooms()});
+    else if(!host)return;
+    else if(m.t==='options'){rec.opts=cleanOptions(m,rec.opts);this.publish();this.refresh()}
+    else if(m.t==='start'){rec.race=rec.players;rec.opts=fitAI(rec.opts,rec.players.length);rec.started=Date.now()+5000;this.told='';this.publish();this.refresh()}
+    else if(m.t==='lobby'){rec.started=0;rec.race=null;this.told='';this.r.presence({st:null});this.publish();this.refresh()}
+  }
+  close(){this.closed=true;clearInterval(this.timer);clearTimeout(this.deadline);this.off?.();this.r?.leave();this.r=null;this.rec=null;this.api.presence({open:null}).catch(()=>{})}
+}
+
+let claudeRoom=null;
+// Resolves to the live room of a Claude artifact, or null everywhere else.
+export function findRoom(){return claudeRoom||=Promise.resolve().then(()=>globalThis.claude?.use?.('room')??null).catch(()=>null)}
+
+export class Net{
+  constructor(on){this.on=on;this.room=null;this.last=0;this.link=null;this.clock=new Clock();this.racing=false;this.at=0}
+  async open(first){
+    this.close();const mine=this.ticket={};this.clock=new Clock();
+    const api=await findRoom();if(this.ticket!==mine)return;
+    this.link=api?new ClaudeLink(this,api):new SocketLink(this);
+    this.link.open(first);
+  }
+  receive(m){
+    if(m.t==='room'){this.room=m;this.racing=false}
+    if(m.t==='start'){this.at=m.at;this.racing=true}
+    this.on(m);
+  }
+  send(m){this.link?.send(m)}
+  close(){this.ticket=null;const l=this.link;this.link=null;this.room=null;this.racing=false;l?.close()}
+  // Seconds since the lights went out, on the clock everyone shares. Negative during the countdown.
+  raceTime(){return (this.clock.now()-this.at)/1000}
+  publish(race,now){if(now-this.last<33)return;this.last=now;this.send({t:'state',...packState(race)})}
 }

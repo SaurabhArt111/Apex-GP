@@ -1,20 +1,11 @@
 import * as T from './lib/three.js';
 import {colours} from './simulation.js';
+import {carPaint,carPart,carDecal,carLight} from './fx.js';
 
 const pi=Math.PI;
 const vec=(...a)=>new T.Vector3(...a);
-const shade=(color,shine=44,spec=0x535661)=>new T.MeshPhongMaterial({color,side:T.DoubleSide,shininess:shine,specular:spec});
-function satin(){
- const faces=Array.from({length:6},(_,i)=>{
-  let b=document.createElement('canvas');b.width=b.height=128;
-  let c=b.getContext('2d'),g=c.createLinearGradient(0,0,0,128);
-  for(const [p,col] of [[0,'#64758f'],[.29,'#c5d6e7'],[.46,'#faede1'],[.48,'#171923'],[1,'#10101a']])g.addColorStop(p,col);
-  c.fillStyle=i===2?'#8494af':i===3?'#12141c':g;c.fillRect(0,0,128,128);
-  c.fillStyle='#fff5d8';if(i!==3)c.fillRect(10,13,106,6);
-  return b;
- });
- const m=new T.CubeTexture(faces);m.colorSpace=T.SRGBColorSpace;m.needsUpdate=true;return m;
-}
+// shine picks the finish; the last value is only used by the no-GPU garage view.
+function part(color,shine=44,props={},weave=false){const m=carPart({color,roughness:.5,metalness:.1,...props},weave);m.shininess=shine;return m}
 // A cross section is [longitudinal position, half-width, height, half-depth, offset] in metres.
 function surface(rows,detail=22,power=.86){
  const pos=[],idx=[],uv=[];
@@ -32,7 +23,7 @@ function surface(rows,detail=22,power=.86){
 function paintTexture(w,h,draw){
  const b=document.createElement('canvas');b.width=w;b.height=h;draw(b.getContext('2d'),w,h);
  const m=new T.CanvasTexture(b);m.colorSpace=T.SRGBColorSpace;m.anisotropy=4;
- return new T.MeshBasicMaterial({map:m,side:T.DoubleSide,alphaTest:.3,polygonOffset:true,polygonOffsetFactor:-1});
+ return carDecal(m);
 }
 function type(str,color='#fff',bg='',square=false){
  return paintTexture(square?256:768,square?256:128,(c,w,h)=>{
@@ -58,16 +49,17 @@ function foil(half,y,z,chord,rise,arc,sweep){
 }
 export function formula(car,bake,ghost=false){
  const group=new T.Group(),hero=car.human!==false&&!ghost;
- const col=colours[car.color],paint=shade(col,111,0x98938b),dark=shade('#11141b',62,0x444954),
-   graphite=shade('#33373f',56),black=shade('#05070b',14,0x09090c),silver=shade('#aaafb6',120,0xc4cfd1),white=shade('#fafafa'),rubber=shade('#16171a',20,0x232326);
- if(hero){paint.envMap=satin();paint.combine=T.MixOperation;paint.reflectivity=.125}
- const lens=shade('#101527',114,0xffcc77);
+ const col=colours[car.color],paint=carPaint(col),dark=part('#23262c',62,{roughness:.38,metalness:.25},true),
+   graphite=part('#33373f',56,{roughness:.42,metalness:.6}),black=part('#0b0c0e',14,{roughness:.85,metalness:0}),silver=part('#b9bfc6',120,{roughness:.24,metalness:.95}),
+   white=part('#f2f2f0',44,{roughness:.35,metalness:0}),rubber=part('#17181a',20,{roughness:.82,metalness:0});
+ paint.shininess=111;
+ const lens=part('#241b3a',114,{roughness:.05,metalness:1});
  const add=(geometry,mat,x=0,y=0,z=0,parent=group)=>{
    const o=new T.Mesh(geometry,mat);o.position.set(x,y,z);parent.add(o);return o;
  };
  const box=(w,h,d,x,y,z,m)=>add(new T.BoxGeometry(w,h,d),m,x,y,z);
- const shell=(rings,m,n=hero?24:12,k=.83)=>add(surface(rings,n,k),m);
- const ball=(w,h,d,x,y,z,m)=>{const o=add(new T.SphereGeometry(1,hero?22:12,hero?12:7),m,x,y,z);o.scale.set(w,h,d);return o};
+ const shell=(rings,m,n=hero?28:18,k=.83)=>add(surface(rings,n,k),m);
+ const ball=(w,h,d,x,y,z,m)=>{const o=add(new T.SphereGeometry(1,hero?26:16,hero?16:9),m,x,y,z);o.scale.set(w,h,d);return o};
  function cable(path,r,m){
   const curve=new T.CatmullRomCurve3(path.map(a=>vec(...a)));
   add(new T.TubeGeometry(curve,path.length===2?1:hero?17:8,r,hero?7:4,false),m);
@@ -89,20 +81,22 @@ export function formula(car,bake,ghost=false){
  ball(.154,.111,.117,0,1.029,.377,black);
  box(.337,.049,.092,0,1.191,.557,dark);
  box(.147,.057,.089,0,1.19,.558,paint);
- ball(.325,.09,.498,0,.7,-.139,black);
- ball(.192,.187,.207,0,.836,-.101,white);
- ball(.195,.10,.212,0,.86,-.104,lens);
- ball(.173,.061,.191,0,.959,-.10,paint);
+ const pad=ball(.325,.09,.498,0,.7,-.139,black);
+ const head=[ball(.192,.187,.207,0,.836,-.101,white),ball(.195,.10,.212,0,.86,-.104,lens),ball(.173,.061,.191,0,.959,-.10,paint),pad];head.forEach(o=>o.userData.moving=true);
  // Halo centre strut: kept separate so the driver's own view can look past it.
  const strutCurve=new T.CatmullRomCurve3([[0,.668,-.735],[0,.91,-.631],[0,1.034,-.552]].map(a=>vec(...a)));
  const strut=add(new T.TubeGeometry(strutCurve,8,.025,7,false),dark);strut.userData.moving=true;
  let wheelRim=null;
  if(hero){
-  wheelRim=new T.Group();wheelRim.position.set(0,.662,-.69);wheelRim.scale.setScalar(.66);group.add(wheelRim);
+  wheelRim=group.rim=new T.Group();wheelRim.position.set(0,.735,-.63);wheelRim.scale.setScalar(1.05);group.add(wheelRim);
   const part=(w,h,d,x,y,m)=>add(new T.BoxGeometry(w,h,d),m,x,y,0,wheelRim);
-  part(.19,.1,.03,0,0,graphite);part(.085,.042,.004,0,.008,black).position.z=.018;
+  part(.19,.1,.03,0,0,graphite);part(.1,.054,.004,0,.006,black).position.z=.018;
   for(const q of [-1,1]){part(.04,.13,.04,q*.118,-.008,black);part(.07,.025,.025,q*.09,.04,dark);part(.07,.025,.025,q*.09,-.048,dark)}
-  [['#20dd9e',-.05],['#ff313a',0],['#80c2ff',.05]].forEach(([c,x])=>part(.028,.009,.005,x,.043,new T.MeshBasicMaterial({color:c})).position.z=.018);
+  [['#20dd9e',-.05],['#ff313a',0],['#80c2ff',.05]].forEach(([c,x])=>part(.028,.009,.005,x,.043,carLight(c)).position.z=.018);
+  // Live dash: gear and speed on the wheel itself.
+  const dash=document.createElement('canvas');dash.width=192;dash.height=96;const face=new T.CanvasTexture(dash);face.colorSpace=T.SRGBColorSpace;
+  const screen=add(new T.PlaneGeometry(.088,.044),new T.MeshBasicMaterial({map:face}),0,.006,.0225,wheelRim);let shown='';
+  group.dash=c=>{const k=c.gear+'/'+Math.round(c.v*3.6);if(k===shown)return;shown=k;const x=dash.getContext('2d');x.fillStyle='#07090d';x.fillRect(0,0,192,96);x.fillStyle='#ffd24a';x.textAlign='center';x.font='900 84px Exo,Arial';x.fillText(c.gear,48,78);x.fillStyle='#e9f3ff';x.font='700 50px Lap,Arial';x.fillText(Math.round(c.v*3.6),136,54);x.fillStyle='#5effed';x.fillRect(96,70,80*c.energy/100,10);face.needsUpdate=true};
   wheelRim.visible=false;
  }
  cable([[-.303,.694,.338],[-.372,.951,.11],[-.31,1.024,-.39],[0,1.034,-.556],[.31,1.024,-.39],[.372,.951,.11],[.303,.694,.338]],.035,dark);
@@ -124,7 +118,7 @@ export function formula(car,bake,ghost=false){
  for(let q of [-1,1]){
    // Sidepod shoulders, inlets, cooler louvres and floor fences.
    const pod=[[-.814,.22,.461,.091,.581],[-.727,.328,.454,.156,.59],[-.52,.365,.436,.188,.57],[-.152,.36,.417,.206,.548],[.28,.341,.374,.202,.504],[.616,.308,.319,.176,.432],[.938,.252,.264,.118,.356],[1.238,.19,.234,.082,.297],[1.64,.115,.236,.069,.212]];
-   shell(pod.map(([z,w,y,h,x])=>[z,w,y,h,x*q]),paint,hero?28:14,.71);
+   shell(pod.map(([z,w,y,h,x])=>[z,w,y,h,x*q]),paint,hero?32:18,.71);
    ball(.28,.105,.046,.589*q,.464,-.781,black);
    cable(pod.slice(1,-1).map(([z,w,y,h,x])=>[(x+w*.986)*q,y-h*.26,z]),.016,stripes);
    if(hero){
@@ -143,7 +137,7 @@ export function formula(car,bake,ghost=false){
     const steer=z<0,w=steer?.328:.414,x=q*(1.046-w/2);
     const pivot=new T.Group();pivot.position.set(x,.386,z);group.add(pivot);
     const spin=new T.Group();pivot.add(spin);
-    const t=new T.LatheGeometry([[.233,-w/2],[.321,-w/2],[.364,-w*.47],[.38,-w*.39],[.383,-w*.29],[.383,w*.29],[.38,w*.39],[.364,w*.47],[.321,w/2],[.233,w/2]].map(v=>new T.Vector2(...v)),hero?42:22);
+    const t=new T.LatheGeometry([[.233,-w/2],[.321,-w/2],[.364,-w*.47],[.38,-w*.39],[.383,-w*.29],[.383,w*.29],[.38,w*.39],[.364,w*.47],[.321,w/2],[.233,w/2]].map(v=>new T.Vector2(...v)),hero?48:28);
     add(t,rubber,0,0,0,spin).rotation.z=pi/2;
     for(let sign of [-1,1]){
       const v=sign*w/2;
@@ -183,7 +177,7 @@ export function formula(car,bake,ghost=false){
  box(1.504,.019,.049,0,1.081,2.359,paint);
  add(new T.PlaneGeometry(1.19,.164),type('A P E X   G P','#fff','#0c0e14'),0,.987,2.401).rotation.x=.077;
  box(.192,.303,.117,0,.245,2.295,black);
- const lamp=add(new T.BoxGeometry(.106,.17,.04),new T.MeshBasicMaterial({color:0xf71422}),0,.241,2.359);
+ const lamp=add(new T.BoxGeometry(.106,.17,.04),carLight(0xf71422),0,.241,2.359);
  lamp.userData.moving=true;group.stop=lamp;
  if(hero){
    for(let i=1;i<4;i++)box(.005,.173,.01,-.053+.0265*i,.241,2.384,black);
@@ -194,15 +188,17 @@ export function formula(car,bake,ghost=false){
  add(new T.CircleGeometry(.07,20),black,0,.46,2.283);
  bake(group);
  if(ghost){
-  group.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.24;o.material.depthWrite=false;o.material.color.set('#78deff')}});
+  const see=new T.MeshBasicMaterial({color:'#78deff',transparent:true,opacity:.2,depthWrite:false});
+  group.traverse(o=>{if(o.material){o.material.map?.dispose();o.material.dispose();o.material=see}});
  }else{
-  const shadow=paintTexture(128,128,c=>{
-   const gr=c.createRadialGradient(64,64,13,64,64,63);gr.addColorStop(0,'#000e');gr.addColorStop(.61,'#0009');gr.addColorStop(1,'#0000');c.fillStyle=gr;c.fillRect(0,0,128,128)
-  });
-  shadow.transparent=true;shadow.depthWrite=false;shadow.alphaTest=0;
-  add(new T.PlaneGeometry(3.54,7.81),shadow,0,.024,-.1).rotation.x=-pi/2;
+  // Soft contact shade right under the floor; the long shadow comes from the sun.
+  const b=document.createElement('canvas');b.width=b.height=128;const c=b.getContext('2d'),gr=c.createRadialGradient(64,64,10,64,64,63);
+  gr.addColorStop(0,'#000c');gr.addColorStop(.55,'#0007');gr.addColorStop(1,'#0000');c.fillStyle=gr;c.fillRect(0,0,128,128);
+  const under=add(new T.PlaneGeometry(2.9,6.7),new T.MeshBasicMaterial({map:new T.CanvasTexture(b),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),0,.012,-.1);
+  under.rotation.x=-pi/2;under.userData.shade=true;
  }
- group.cockpit=on=>{strut.visible=!on;if(wheelRim)wheelRim.visible=on};
+ group.traverse(o=>{if(o.isMesh&&!o.userData.shade&&!ghost)o.castShadow=o.receiveShadow=true});
+ group.cockpit=(on,c)=>{strut.visible=!on;head.forEach(o=>o.visible=!on);if(wheelRim){wheelRim.visible=on;if(on&&c)group.dash(c)}};
  group.updateWheels=(angle,distance)=>{
   if(wheelRim)wheelRim.rotation.z=-clampTurn(angle)*1.5;
   for(const {pivot,spin,steer} of group.wheels){

@@ -80,6 +80,7 @@ export class CanvasRenderer{
   for(let i=0;i<d.data.length;i+=4){let v=Math.random()*30+112;d.data[i]=v;d.data[i+1]=v;d.data[i+2]=v;d.data[i+3]=255}
   c.putImageData(d,0,0);this.grain=this.ctx.createPattern(b,'repeat');
  }
+ tune(dt){this.sum=(this.sum||0)+dt;this.n=(this.n||0)+1;if(this.sum>2){const fps=this.n/this.sum;this.factor=clamp(this.factor+(fps<39?-.12:fps>56?.05:0),.58,1);this.sum=this.n=0}}
  prepare(el,race){el.replaceChildren(this.canvas);this.race=race;this.sponsors=[circuitBoard(race.track),circuitBoard(race.track,false)];race.cars.forEach(c=>carImage(c.color))}
  draw(){
    let {canvas,ctx,race}=this;
@@ -226,7 +227,7 @@ export class CanvasRenderer{
       ctx.drawImage(this.sponsors[ix===3?0:1],depth.x-15*u,depth.y-8.71*u,u*30,u*3.75);
     }
     for(let item of cars){
-     if(item.c.finish&&r.t-item.c.finish>4||item.d<p.z||item.d>=b.z||item.d<3||item.ghost&&Math.abs(item.d-dist)<3)continue;
+     if(item.c.gone||item.d<p.z||item.d>=b.z||item.d<3||item.ghost&&Math.abs(item.d-dist)<3)continue;
      const o=item.c,pt=proj(item.d);
      drawCar(ctx,o,pt.x+o.d*pt.a*sign,pt.y,2.8*pt.a,false,item.ghost);
     }

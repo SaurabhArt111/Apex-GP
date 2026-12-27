@@ -1,48 +1,70 @@
-// Two players over the real room server: same finish order and times, and the host role moves on if the host leaves.
+// Real room server, real sockets: shared clock, prediction under lag, dropped connection, quiet host and matching results.
 import assert from 'node:assert';
 import {createServer} from 'node:http';
 import {attachRooms} from '../server/rooms.mjs';
 import {Race} from '../dist/simulation.js';
-import {applyState,Net} from '../dist/net.js';
+import {applyState,packState,Net,findRoom} from '../dist/net.js';
 
 const server=createServer();attachRooms(server);
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const host='127.0.0.1:'+server.address().port;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function until(test){for(let i=0;i<400;i++){if(test())return;await sleep(5)}throw new Error('timed out')}
-function client(){
-  const c={log:[],ws:new WebSocket('ws://'+host+'/ws',{headers:{origin:'http://'+host}})};
-  c.ws.onmessage=e=>{const m=JSON.parse(e.data);c.log.push(m);if(m.t==='state'&&c.race)applyState(c.race,m.cars);if(m.t==='gone'&&c.race)c.race.cars[m.id].gone=true;if(m.t==='host')c.isHost=true};
-  c.send=m=>c.ws.send(JSON.stringify(m));
-  c.last=t=>c.log.filter(m=>m.t===t).at(-1);
-  return c;
+const host='127.0.0.1:'+server.address().port,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(test,what){for(let i=0;i<900;i++){if(test())return;await sleep(5)}throw new Error('timed out: '+what)}
+function client(first){
+  const c={log:[]};
+  c.connect=m=>{
+    const ws=c.ws=new WebSocket('ws://'+host+'/ws',{headers:{origin:'http://'+host}});
+    ws.onopen=()=>c.send(m);
+    ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.t==='token')c.token=m.token;if(m.t!=='state')c.log.push(m);else if(c.race)c.lag?setTimeout(()=>applyState(c.race,m),c.lag):applyState(c.race,m)};
+  };
+  c.send=m=>c.ws.send(JSON.stringify(m));c.last=t=>c.log.filter(m=>m.t===t).at(-1);c.connect(first);return c;
 }
-const a=client(),b=client();
-await until(()=>a.ws.readyState===1&&b.ws.readyState===1);
-a.send({t:'create',name:'Asha',color:0,num:7,opts:{track:0,laps:1,ai:3,skill:1}});
-await until(()=>a.last('room'));
-b.send({t:'join',code:a.last('room').code.toLowerCase(),name:'Zed',color:1,num:21});
-await until(()=>a.last('room').players.length===2);
+const a=client({t:'create',name:'Asha',color:0,num:7,opts:{track:0,laps:1,ai:3,skill:1,open:1}});
+await until(()=>a.last('room'),'create');
+const b=client({t:'quick',name:'Zed',color:1,num:21});
+await until(()=>b.last('room')?.players.length===2,'quick match finds the public room');
+const stray=client({t:'join',code:'ZZZZ'});await until(()=>stray.last('error'),'bad code');stray.ws.close();
 a.send({t:'start'});
-await until(()=>a.last('start')&&b.last('start'));
+await until(()=>a.last('start')&&b.last('start'),'start');
+assert.equal(a.last('start').at,b.last('start').at,'both get the same start time');
 for(const c of [a,b]){
-  const m=c.last('start');
-  c.race=new Race({assist:2,manual:0,cam:0,mode:0,...m.opts,humans:2},m.drivers);
+  const m=c.last('start');c.me=m.you;
+  c.race=new Race({assist:2,manual:0,cam:0,mode:0,...m.opts,humans:2},m.drivers);c.race.count=0;
   c.race.owned=new Set(c.race.cars.filter(o=>o.id===m.you||m.host&&!o.human).map(o=>o.id));
-  c.me=m.you;
-  c.net=new Net(()=>{});c.net.ws=c.ws;
 }
-let now=0;
+await sleep(Math.max(0,a.last('start').at-Date.now()));
+// 70 ms of lag each way, in real time: how far is each remote car from where its owner really has it, and does it move evenly?
+a.lag=b.lag=70;let worst=0,snap=0,lastPub=0;
+const t0=Date.now(),drive=c=>({[c.me]:{gas:1,brake:0,steer:c.me?.05*Math.sin(c.race.t):0}});
+while(Date.now()-t0<7000){
+  const want=(Date.now()-t0)/1000;
+  for(const c of [a,b])while(c.race.t<want){const o=c.race.cars[1-c.me],s=o.s;c.race.step(.01,drive(c));if(c.race.t>2)snap=Math.max(snap,Math.abs(o.s-s-o.v*.01))}
+  if(want-lastPub>.033){lastPub=want;for(const c of [a,b])c.send({t:'state',...packState(c.race)})}
+  if(want>2)for(const [x,y] of [[a,b],[b,a]])worst=Math.max(worst,Math.abs(x.race.cars[y.me].s-y.race.cars[y.me].s));
+  await sleep(4);
+}
+console.log('70 ms lag: remote car within '+worst.toFixed(2)+' m of its owner, largest correction in one step '+(snap*100).toFixed(1)+' cm');
+assert(worst<2.5&&snap<.3);
+// B's Wi-Fi drops, then B comes back to the same car.
+b.ws.close();await until(()=>a.last('away')?.id===1,'away');
+b.connect({t:'resume',token:b.token});await until(()=>b.last('resumed')&&a.last('back')?.id===1,'resume');
+// A (host) goes quiet, so B is asked to drive the AI.
+const beat=setInterval(()=>b.send({t:'state',...packState(b.race)}),100);
+await until(()=>b.last('host')&&a.last('unhost'),'quiet host replaced');clearInterval(beat);
+b.race.cars.forEach(c=>!c.human&&b.race.owned.add(c.id));a.race.owned=new Set([0]);
+a.lag=b.lag=0;
 for(let tick=0;tick<60000&&!(a.race.done&&b.race.done);tick++){
   for(const c of [a,b])c.race.step(.01,{[c.me]:{gas:1,brake:0,steer:0}});
-  if(tick%4===0){now+=40;a.net.publish(a.race,now);b.net.publish(b.race,now);await sleep(1)}
+  if(tick%5===0)for(const [x,y] of [[a,b],[b,a]])applyState(y.race,JSON.parse(JSON.stringify(packState(x.race))));
 }
-await sleep(100);
-for(const c of [a,b]){a.net.last=b.net.last=0;c.net.publish(c.race,now+=40)}
-await sleep(100);
+for(let i=0;i<3000;i++)for(const c of [a,b])c.race.lap2=true,c.race.step(.01,{});
+for(const [x,y] of [[a,b],[b,a]]){x.race.t+=.01;applyState(y.race,packState(x.race))}
 assert(a.race.done&&b.race.done,'both races finish');
-for(let i=0;i<5;i++)assert(Math.abs(a.race.cars[i].finish-b.race.cars[i].finish)<.01,'finish time of car '+i+' matches');
-a.ws.close();
-await until(()=>b.isHost&&b.last('gone')?.id===0);
-b.ws.close();server.close();
-console.log('Online room: two players, matching results and host hand-over passed');
+for(let i=0;i<2;i++)assert(Math.abs(a.race.cars[i].finish-b.race.cars[i].finish)<.01,'finish time of car '+i+' matches');
+// A cheat that jumps forward or drives someone else's car is not passed on.
+let heard=0;a.ws.onmessage=e=>{if(JSON.parse(e.data).t==='state')heard++};
+const row=[1,1e5,0,50,0,0,5,0,0,0,0,null,0,0];
+b.send({t:'state',rt:8,cars:[row]});b.send({t:'state',rt:8,cars:[[0,...row.slice(1)]]});await sleep(80);assert.equal(heard,0);
+a.ws.close();b.ws.close();server.close();server.closeAllConnections();
+assert.equal(await findRoom(),null);
+console.log('Online: quick match, shared clock, reconnect, host hand-over, cheat filter and matching results passed');
+process.exit(0);

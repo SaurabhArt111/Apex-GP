@@ -1,10 +1,11 @@
 import {tracks,Race,mod,clamp,colours,fmt,rpm} from './simulation.js';
 import {TouchInput,isTouchScreen,displayMode,blockSelection,installDisplay} from './mobile.js';
-import {Net,applyState} from './net.js';
+import {Net,applyState,cleanOptions,findRoom,MAX_PLAYERS} from './net.js';
 import {Showroom} from './showroom.js';
 import {Renderer,raceRenderer} from './world.js';
 import {ic,mapSVG} from './icons.js';
 import {HUD,Sound} from './telemetry.js';
+import {EFFECTS,on} from './fx.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const area=$('#screen'),head=$('#utility'),foot=$('#footer'),ui=$('#interface'),game=$('#game');
@@ -12,7 +13,9 @@ const modes=['Quick Race','Time Trial','Multiplayer','Garage'],images=['race','t
 const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let db;
 try{db=JSON.parse(localStorage.getItem('apexGP1'))}catch{}
-const cfg={track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,...db?.cfg};
+const cfg={track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,fx:{},...db?.cfg};
+if(!cfg.fx||typeof cfg.fx!=='object')cfg.fx={};
+for(const [k] of EFFECTS)on[k].value=cfg.fx[k]===0?0:1;
 let drivers=db?.drivers||[{name:'Driver 01',color:0,num:7},{name:'Driver 02',color:1,num:21}];
 let records=db?.records||{},history=db?.history||[0,0];
 const driver=i=>drivers[(cfg.slot+i)%2];
@@ -27,31 +30,41 @@ let page='home',focus=0,homeFocus=0,tab=isTouchScreen()?4:0,editor=0,prev='home'
 let renderer,studio,race,hud,angle=2.21,drag=0,dragging=false,spinning=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const audio=new Sound(cfg);
 let menuPad=false,paused=false;
-let net,online=false,netError='',finishedAt=0,resultsKey='';
+let net,online=false,netError='',finishedAt=0,resultsKey='',openRooms=[],wait='';
 const me=()=>({name:driver(0).name,color:driver(0).color,num:driver(0).num});
-const roomOptions=()=>({track:cfg.track,laps:cfg.laps,ai:cfg.ai,skill:cfg.skill});
+const roomOptions=()=>cleanOptions({track:cfg.track,laps:cfg.laps,ai:cfg.ai,skill:cfg.skill,open:cfg.open});
 function lobby(){
  const room=net?.room;
- if(!room)return pane('Online race','Join a room','<p class="tip">Each player uses their own screen, up to 4 drivers. Everyone opens the same game address.</p><div class="rows"><label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD"></label>'+action('join','Join room')+'</div>'+primary('create','Create room')+(netError?'<p class="tip" role="alert">'+escape(netError)+'</p>':''));
+ if(!room){
+  const rooms=openRooms.length?'<div class="label" style="margin:1.1em 0 .5em;font-weight:700">Open rooms</div><div class="rows">'+openRooms.map(o=>'<button class="nav row" data-do="joinroom" data-code="'+escape(o.code)+'"><span><b>'+escape(o.code)+'</b> &nbsp; '+escape(o.host)+'</span><span class="value">'+tracks[o.track].name+' &nbsp; '+o.n+' / '+MAX_PLAYERS+'</span></button>').join('')+'</div>':'';
+  return pane('Online race','Race real people','<p class="tip">Everyone drives on their own screen, up to '+MAX_PLAYERS+' drivers plus AI. Quick match puts you in an open room, or makes one.</p>'+primary('quick','Quick match','users')+'<div class="rows" style="margin-top:1em"><label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD"></label>'+action('join','Join with code')+action('create','Create a room')+'</div>'+rooms+(wait?'<p class="tip busy" role="status">'+escape(wait)+'</p>':'')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':''));
+ }
  const o=room.opts;
- const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':i===0?'Host':'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
- const setup=room.host?rows(['track','laps','ai',...(o.ai?['skill']:[])]):'<p class="tip">'+tracks[o.track].name+' &nbsp; / &nbsp; '+o.laps+' laps &nbsp; / &nbsp; '+o.ai+' AI</p>';
- return pane('Share this code','Room '+room.code,list+setup+(room.host?primary('netstart','Start race'):'<p class="tip">Waiting for the host to start.</p>'));
+ const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line'+(i===room.you?' mine':'')+'" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
+ const setup=room.host?rows(['track','laps','ai',...(o.ai?['skill']:[]),'open']):'<p class="tip">'+tracks[o.track].name+' &nbsp; / &nbsp; '+o.laps+' laps &nbsp; / &nbsp; '+o.ai+' AI</p>';
+ return pane('Share this code','Room '+escape(room.code),list+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code, or start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
 }
+const askRooms=()=>{if(page==='online'&&!net?.room&&net?.link)net.send({t:'list'})};
 function onNet(m){
- if(m.t==='room'){netError='';if(page==='online')show('online',focus);else if(online&&!m.started){endRace();show('online',0)}}
- else if(m.t==='error'){netError=m.msg;net.close();if(page==='online')show('online',0)}
+ if(m.t==='room'){netError=wait='';if(page==='online')show('online',focus);else if(online&&!m.started){endRace();show('online',0)}}
+ else if(m.t==='rooms'){const k=JSON.stringify(m.rooms);if(k!==JSON.stringify(openRooms)){openRooms=m.rooms;if(page==='online'&&!net.room&&document.activeElement?.id!=='roomcode')show('online',focus)}}
+ else if(m.t==='error'){netError=m.msg;wait='';net.close();if(page==='online')show('online',0);else if(online){home();toast(m.msg)}}
  else if(m.t==='start')startOnline(m);
- else if(m.t==='state'){if(online&&race)applyState(race,m.cars)}
- else if(m.t==='gone'){if(online&&race?.cars[m.id]){race.cars[m.id].gone=true;toast(race.cars[m.id].name+' left the race')}}
- else if(m.t==='host'){if(online&&race){for(const c of race.cars)if(!c.human)race.owned.add(c.id);toast('You are now the host')}}
+ else if(m.t==='state'){if(online&&race)applyState(race,m)}
+ else if(m.t==='gone'){if(online&&race?.cars[m.id]&&!race.cars[m.id].gone){race.cars[m.id].gone=true;toast(race.cars[m.id].name+' left the race')}}
+ else if(m.t==='away'){if(online&&race?.cars[m.id]){race.cars[m.id].away=true;toast(race.cars[m.id].name+' lost connection')}}
+ else if(m.t==='back'){if(online&&race?.cars[m.id]){race.cars[m.id].away=false;toast(race.cars[m.id].name+' is back')}}
+ else if(m.t==='reconnecting')toast('Connection lost. Reconnecting…');
+ else if(m.t==='resumed'){toast('Reconnected');if(online&&race){const mine=race.humans[0].id;race.owned=new Set(race.cars.filter(c=>c.id===mine||m.host&&!c.human).map(c=>c.id))}}
+ else if(m.t==='host'){if(online&&race){for(const c of race.cars)if(!c.human){race.owned.add(c.id);c.err=null;c.aim=c.d}}if(net.room)net.room.host=true}
+ else if(m.t==='unhost'){if(online&&race)race.owned=new Set([race.humans[0].id]);if(net.room)net.room.host=false}
  else if(m.t==='closed'){
-  netError='Could not reach the room server. Start the game with node start.mjs to play online.';
-  if(online){online=false;home();toast('Connection to the room was lost')}else if(page==='online')show('online',0);
+  wait='';netError='Could not reach a room server. Run node start.mjs --lan and open the address it prints, or use the shared online page.';
+  if(online){home();toast('Connection to the room was lost')}else if(page==='online')show('online',0);
  }
 }
-function connect(first){netError='';net||=new Net(onNet);net.open(first)}
-function endRace(){paused=false;online=false;game.hidden=true;game.className='';$('#art').hidden=false;audio.silence();race=null;clearInputs()}
+function connect(first,text='Connecting…'){netError='';wait=text;net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
+function endRace(){paused=false;online=false;finishedAt=0;game.hidden=true;game.className='';$('#art').hidden=false;audio.silence();race=null;clearInputs()}
 const touchMode=()=>displayMode(cfg.touch,isTouchScreen());
 const light=text=>'<div class="eyebrow"><i class="stripes"></i>'+text+'</div>';
 const pane=(s,title,contents,cl='')=>'<section class="pane '+cl+'">'+light(s)+'<h1>'+title+'</h1>'+contents+'</section>';
@@ -61,7 +74,7 @@ const key=k=>'<kbd>'+k+'</kbd>';
 const primary=(id,txt,ico='race')=>'<button class="primary nav" data-do="'+id+'"><span>'+ic(ico)+'<b>'+txt+'</b></span></button>';
 const choices={
  track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,10]],skill:['AI difficulty',['Rookie','Sport','Expert']],ai:['AI opponents',[0,3,5,7,9]],
- assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],manual:['Transmission',['Automatic','Manual']],touch:['Touch controls',['Auto','Gestures','Buttons','Off']],slot:['Active driver',[]]
+ assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],touch:['Touch controls',['Auto','Gestures','Buttons','Off']],slot:['Active driver',[]]
 };
 function row(k){
  let [name,list]=choices[k],val=k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
@@ -113,7 +126,9 @@ function show(pageName,index=0){
  }else if(page==='online')html=lobby();
  else if(page==='controls')html=controls();
  else if(page==='settings'){
-  html=pane('Preferences','Settings',rows(['assist','manual','line','camera','touch','quality','sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens use gestures by default.','Drag on the left to steer and on the right for pedals.','Use the steering and pedal buttons.','Touch driving is hidden.'][cfg.touch]+'</p>'+primary('back','Done','settings'));
+  html=pane('Preferences','Settings',rows(['quality'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','camera','touch','sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens use gestures by default.','Drag on the left to steer and on the right for pedals.','Use the steering and pedal buttons.','Touch driving is hidden.'][cfg.touch]+'</p>'+primary('back','Done','settings'));
+ }else if(page==='effects'){
+  html=pane('Graphics','Visual effects','<p class="tip" style="margin:0 0 1em">Switch each effect on or off. Pause a race to compare them live. The Performance level, and Adaptive on slower devices, may skip some to keep the game smooth.</p><div class="rows fx">'+EFFECTS.map(([k,n,d])=>'<button class="nav row" data-do="fx" data-key="'+k+'" aria-pressed="'+!!on[k].value+'"><span>'+n+'<small>'+d+'</small></span><span class="switch"></span></button>').join('')+'</div>'+primary('back','Done','settings'),'effects');
  }else if(page==='garage'||page==='profile'){
   const d=drivers[editor],profile=page==='profile';
   let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div><div class="label">Car livery</div><div class="swatches">'+colours.map((v,i)=>'<button class="nav swatch '+(d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div>';
@@ -122,7 +137,7 @@ function show(pageName,index=0){
   html=pane('Lap '+Math.min(race.laps,race.humans[0].lap+1)+' / '+race.laps+' &nbsp; '+race.track.name,online?'Race menu':'Paused',(online?'<p class="tip">The online race keeps running while this menu is open.</p>':'')+primary('resume','Resume','play')+'<div class="rows" style="margin-top:1em">'+(online?'':action('restart','Restart race'))+action('controls','Controls')+action('settings','Settings')+action('home','Exit to main menu')+'</div>');
  }else if(page==='results'){
   const c=race.humans[0],title=race.trial?'Time trial':race.duo?escape(race.humans.slice().sort((a,b)=>a.finish-b.finish)[0].name)+' wins':c.rank===1?'Victory':'Finished P'+c.rank;
-  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?'P'+(c.id+1):'AI')+'</small><span class="big-time">'+(c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div>'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+action('home','Main menu')+'</div>','results');
+  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div>'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+action('home','Main menu')+'</div>','results');
  }
  area.innerHTML=html;
  if(!same)area.scrollTop=0;
@@ -166,6 +181,7 @@ function garage(){
 function leave(){
  if(page==='race')return pause();
  if(page==='pause')return resume();
+ if(page==='effects')return show('settings',1);
  if(page==='controls'||page==='settings'||page==='profile')return show(prev,prevFocus);
  if(page==='online'){net?.close();return show('setup')}
  if(page!=='home')home();
@@ -175,7 +191,7 @@ function home(){
 }
 function openPanel(target){
  if(page===target)return leave();
- if(!['controls','settings','profile'].includes(page)){prev=page;prevFocus=focus}
+ if(!['effects','controls','settings','profile'].includes(page)){prev=page;prevFocus=focus}
  if(target==='profile'&&paused){toast('Driver profiles are available between races.');return}
  if(target==='profile')editor=cfg.slot;
  show(target,target==='controls'?tab:0);
@@ -185,6 +201,7 @@ function perform(btn,dir=1){
  if(!btn||busy)return;
  const a=btn.dataset.do,n=Number(btn.dataset.num);
  if(btn.tagName==='INPUT'){if(!menuPad)btn.focus();else select(focus+1);return}
+ if(a==='choice'&&page==='online'&&!net?.room?.host)return;
  audio.unlock();
  if(a!=='select')audio.blip(770,.046);
  if(a==='mode'){
@@ -194,9 +211,13 @@ function perform(btn,dir=1){
  else if(a==='select')perform($$('.nav')[focus]);
  else if(a==='back')leave();
  else if(a==='choice'){change(btn.dataset.key,dir);if(page==='online')net?.send({t:'options',...roomOptions()})}
- else if(a==='online'){netError='';show('online')}
+ else if(a==='effects')show('effects',0);
+ else if(a==='fx'){const k=btn.dataset.key;on[k].value=on[k].value?0:1;cfg.fx[k]=on[k].value;save();btn.setAttribute('aria-pressed',!!on[k].value);if(paused&&race)renderer.draw(0)}
+ else if(a==='online'){netError='';openRooms=[];show('online');connect({t:'list',...me()},'');wait=''}
+ else if(a==='quick')connect({t:'quick',opts:roomOptions(),...me()},'Looking for a race…');
+ else if(a==='joinroom')connect({t:'join',code:btn.dataset.code,...me()},'Joining…');
  else if(a==='create')connect({t:'create',opts:roomOptions(),...me()});
- else if(a==='join'){const code=$('#roomcode').value.trim().toUpperCase();if(code.length!==4){toast('Enter the 4 letter room code');return}connect({t:'join',code,...me()})}
+ else if(a==='join'){const code=$('#roomcode').value.trim().toUpperCase();if(code.length!==4){toast('Enter the 4 letter room code');return}connect({t:'join',code,...me()},'Joining…')}
  else if(a==='netstart')net.send({t:'start'});
  else if(a==='netlobby')net.send({t:'lobby'});
  else if(a==='full')fullscreen();
@@ -230,7 +251,7 @@ ui.addEventListener('input',e=>{
 function moveMenu(dir,side=false){
  document.activeElement?.blur();
  let el=$$('.nav')[focus];
- if(side&&['choice','number'].includes(el?.dataset.do))perform(el,dir);
+ if(side&&['choice','number','fx'].includes(el?.dataset.do))perform(el,dir);
  else if(side&&page==='controls'){tab=mod(tab+dir,tabs.length);show(page,tab)}
  else select(focus+dir);
 }
@@ -427,39 +448,46 @@ function raceButtons(){
  }
  display.sync();
 }
+const loading=document.createElement('div');loading.id='loading';loading.hidden=true;document.body.append(loading);
+function progress(track,p){
+ if(!track){loading.classList.add('out');setTimeout(()=>{loading.hidden=true;loading.classList.remove('out')},260);return}
+ if(loading.hidden){loading.hidden=false;loading.innerHTML=mapSVG(track,true)+'<h2 class="sport">'+track.name+'</h2>'+locationLabel(track)+'<div class="bar"><i></i></div>'}
+ loading.querySelector('i').style.width=p*100+'%';
+}
+const breathe=()=>new Promise(r=>setTimeout(r,30));
+// Builds the circuit and compiles its shaders behind a loading screen, so the race itself starts without a hitch.
+async function enter(next){
+ if(!renderer)renderer=new Renderer();
+ progress(next.track,.08);await breathe();
+ renderer=await raceRenderer(renderer);
+ renderer.onlost=()=>{if(page==='race')pause();toast('Graphics were reset by the device. Restoring…')};
+ renderer.onrestored=()=>{if(race){renderer.cubes=renderer.post=null;renderer.prepare($('#scene'),race);renderer.draw(0);toast('Graphics restored')}};
+ $('#art').hidden=true;game.hidden=false;game.classList.remove('paused');
+ race=next;progress(next.track,.3);await breathe();
+ renderer.prepare($('#scene'),race);progress(next.track,.55);await breathe();
+ if(renderer.warm)await renderer.warm(p=>progress(next.track,.55+p*.4));
+ hud=new HUD($('#overlay'),race);raceButtons();progress(next.track,1);
+ paused=false;show('race');renderer.draw(0);hud.draw(0,true);lastFrame=performance.now();progress(null);
+}
 async function startRace(){
  if(busy||online)return;
- busy=true;
+ busy=true;finishedAt=0;
  try{
   audio.unlock();audio.silence();clearInputs();
-  if(!renderer)renderer=new Renderer();
-  renderer=await raceRenderer(renderer);
-  race=new Race(cfg,[driver(0),driver(1)],saved().frames?saved():null);
-  hud=new HUD($('#overlay'),race);
-  renderer.prepare($('#scene'),race);raceButtons();elapsed=0;frames=0;
-  $('#art').hidden=true;game.hidden=false;game.classList.remove('paused');
-  paused=false;show('race');renderer.draw();hud.draw(0,true);
-  lastFrame=performance.now();
- }catch(err){console.error(err);home();toast('Could not start the circuit. Reload and try again.')}
+  await enter(new Race(cfg,[driver(0),driver(1)],saved().frames?saved():null));
+ }catch(err){console.error(err);progress(null);home();toast('Could not start the circuit. Reload and try again.')}
  finally{busy=false}
 }
 async function startOnline(m){
  if(busy)return;
- busy=true;
+ busy=true;finishedAt=0;resultsKey='';
  try{
   audio.unlock();audio.silence();clearInputs();
-  if(!renderer)renderer=new Renderer();
-  renderer=await raceRenderer(renderer);
   const next=new Race({...cfg,...m.opts,mode:0,humans:m.drivers.length},m.drivers);
   next.humans=[next.cars[m.you]];next.players=1;
   next.owned=new Set(next.cars.filter(c=>c.id===m.you||m.host&&!c.human).map(c=>c.id));
-  race=next;online=true;finishedAt=0;
-  hud=new HUD($('#overlay'),race);
-  renderer.prepare($('#scene'),race);raceButtons();elapsed=0;frames=0;
-  $('#art').hidden=true;game.hidden=false;game.classList.remove('paused');
-  paused=false;show('race');renderer.draw();hud.draw(0,true);
-  lastFrame=performance.now();
- }catch(err){console.error(err);home();toast('Could not start the online race.')}
+  online=true;await enter(next);
+ }catch(err){console.error(err);progress(null);home();toast('Could not start the online race.')}
  finally{busy=false}
 }
 function pause(){
@@ -467,9 +495,12 @@ function pause(){
  paused=true;audio.silence();clearInputs();game.classList.add('paused');game.inert=true;show('pause');
 }
 function resume(){
+ if(!race)return home();
  paused=false;clearInputs();raceButtons();mouseDisplay();game.classList.remove('paused');show('race');lastFrame=performance.now();
 }
 function finish(){
+ // Let the remaining AI cars complete the race at full speed behind the scenes, so everyone gets a real finishing time.
+ if(!online)for(let n=0;n<30000&&race.cars.some(c=>!c.finish);n++)race.step(.01,[]);
  audio.silence();audio.blip(880,.35);clearInputs();
  for(const [i,c] of race.humans.entries()){
   const index=(cfg.slot+i)%2;
@@ -481,49 +512,55 @@ function finish(){
  }
  save();game.classList.add('paused');game.inert=true;show('results');
 }
-let elapsed=0,frames=0,stamp=0;
+let stamp=0;
 function advance(dt,now,controls){
  const commands=[];
- race.humans.forEach((c,i)=>commands[c.id]=controls?input(i):{steer:0,gas:0,brake:0});
+ race.humans.forEach((c,i)=>commands[c.id]=controls&&!race.done?input(i):{steer:0,gas:0,brake:0});
+ race.lap2=true;
+ if(online){
+  // Everyone follows the same clock, so each frame simply runs up to "now".
+  const at=net.raceTime();
+  if(at<0){race.count=Math.min(3.4,-at);race.alpha=1;return}
+  race.count=0;let n=Math.min(400,Math.floor((at-race.t)/.01));
+  while(n-->0)race.step(.01,commands);
+  race.alpha=clamp((at-race.t)/.01,0,1);net.publish(race,now);return;
+ }
  accumulator+=dt;
  while(accumulator>=.01){race.step(.01,commands);accumulator-=.01}
  race.alpha=race.count>0?1:accumulator/.01;
- if(online)net.publish(race,now);
 }
-// Online, a finished driver waits at most 30 seconds for everyone else.
+// Let the finish breathe for a moment, then show the results. Online, wait at most 30 seconds for the others.
 function raceOver(now){
- if(race.done)return true;
- if(!online||!race.humans[0].finish)return false;
+ const all=race.done,mine=race.humans.every(c=>c.finish);
+ if(!mine)return false;
  finishedAt||=now;
- return now-finishedAt>30000;
+ return now-finishedAt>(all||!online?2600:30000);
 }
+// Browsers stop drawing hidden tabs. A small worker keeps an online race alive so your car and the AI never freeze for others.
+let ticker=null;
+document.addEventListener('visibilitychange',()=>{
+ ticker?.terminate();ticker=null;if(!document.hidden||!online||!race)return;
+ try{ticker=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)'],{type:'text/javascript'})));ticker.onmessage=()=>{if(online&&race&&!busy)advance(0,performance.now(),false)}}catch{}
+});
+let roomsAt=0;
 function loop(now){
  const dt=clamp((now-lastFrame)/1000,0,.22);lastFrame=now;
  requestAnimationFrame(loop);
+ if(busy)return;
  readGamepads();
- if(page==='race'){
+ if(page==='race'&&race){
    advance(dt,now,true);
-   audio.update(race);
-   const stopped=race.count>0&&!race.humans.some(c=>c.back);
-   const refresh=renderer.viewport!==innerWidth+':'+innerHeight||renderer.lastView!==race.humans.map(c=>c.cam+':'+c.back).join();
-   if(!stopped||refresh){
-     renderer.draw();renderer.viewport=innerWidth+':'+innerHeight;renderer.lastView=race.humans.map(c=>c.cam+':'+c.back).join();
-   }
-   hud.draw(now);
+   audio.update(race,dt);
+   renderer.draw(dt);renderer.tune?.(dt);
+   hud.draw(now,false,renderer,online?net:null);
    if(raceOver(now))finish();
-   else if(race.cfg.quality===1&&race.count<=0){
-     elapsed+=dt;frames++;
-     if(elapsed>=2){
-       renderer.factor=clamp(renderer.factor+(frames/elapsed<39?-.12:frames/elapsed>56?.05:0),.58,1);frames=0;elapsed=0;
-     }
-   }
  }else if(online&&race){
    advance(dt,now,false);
    if(page!=='results'&&raceOver(now)){paused=false;finish()}
    else if(page==='results'){const k=race.cars.filter(c=>c.finish).length+':'+!!net.room?.host;if(k!==resultsKey){resultsKey=k;show('results',focus)}}
- }else if((page==='garage'||page==='profile')&&studio&&now>stamp+(renderer.fallback?52:30)){
+ }else if((page==='garage'||page==='profile')&&studio&&now>stamp+(renderer.fallback?52:15)){
    if(spinning)angle+=Math.min(.1,(now-stamp)/1000)*.28;
    studio.spin(angle);stamp=now;
- }
+ }else if(page==='online'&&now>roomsAt+2000){roomsAt=now;askRooms()}
 }
 show('home');requestAnimationFrame(loop);

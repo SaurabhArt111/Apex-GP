@@ -17,7 +17,7 @@ export function geometryOf(model){
     const canvas=mat.map.image,{width:w,height:h}=canvas;
     tex={w,h,d:canvas.getContext('2d').getImageData(0,0,w,h).data};
   }
-  parts.push({p,n,r:c.r*255,g:c.g*255,b:c.b*255,shine:mat.envMap?1:mat.shininess>40?.46:.22,
+  parts.push({p,n,r:c.r*255,g:c.g*255,b:c.b*255,shine:mat.isMeshPhysicalMaterial?1:mat.shininess>40?.46:.22,
     uv:geo.attributes.uv?.array,tex,screen:new Float32Array(p.length),shading:new Float32Array(p.length)});
   geo.dispose();
  });
