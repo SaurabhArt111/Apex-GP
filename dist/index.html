@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Apex GP">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="game.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<title>Apex GP — Formula Racing</title><meta name="theme-color" content="#090b10">
+<link rel="preload" as="image" href="grid.webp"><link rel="preload" as="font" href="lib/exo-2-latin-800-italic.woff2" type="font/woff2" crossorigin>
+<link rel="prefetch" href="rear.webp" as="image"><link rel="prefetch" href="mountains.webp" as="image"><link rel="icon" type="image/svg+xml" href="mark.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="mobile.css"></head>
+<body>
+<div id="art"><div class="photo"></div></div>
+<main id="game" hidden><div id="scene"></div><div id="overlay"></div><div id="tools"></div></main>
+<div id="interface">
+<header id="header"><div class="brand" aria-label="Apex GP">
+<img src="mark.svg" alt="">
+<svg viewBox="0 0 346 50" aria-hidden="true">
+<g fill="#fff" transform="translate(12,3) skewX(-15)">
+<path fill-rule="evenodd" d="M-2 44 23 0H46L62 44H45L42 35H20L15 44ZM26 24H39L34 9Z M65 44V0H107Q120 0 120 12V19Q120 31 108 31H81V44ZM81 11V20H101Q104 20 104 17V14Q104 11 101 11Z"/>
+<path d="M125 0H176V11H141V17H172V27H141V33H176V44H125ZM178 0H198L209 13 222 0H241L220 22 241 44H221L209 31 196 44H177L198 22Z"/>
+<g fill="#ff2c33" transform="translate(249) scale(.77 1)"><path d="M17 0H63V11H23Q19 11 19 15V29Q19 33 23 33H45V27H31V18H63V44H17Q0 44 0 30V14Q0 0 17 0Z"/>
+<path fill-rule="evenodd" d="M69 44V0H111Q124 0 124 12V19Q124 31 112 31H88V44ZM88 11V20H103Q106 20 106 17V14Q106 11 103 11Z"/></g></g>
+</svg></div><div id="utility"></div></header>
+<div id="screen"></div><footer id="footer"></footer></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="main.js"></script><script type="module" src="pwa.js"></script></body></html>

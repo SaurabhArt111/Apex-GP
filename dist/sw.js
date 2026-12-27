@@ -1,0 +1,11 @@
+// Change VERSION on every release so players are offered the update.
+const VERSION='apex-gp-2.2.0';
+const FILES=["./", "formula.js", "game.webmanifest", "gantry.js", "grid.webp", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable.png", "icons.js", "index.html", "lib/barlow-condensed-latin-700-normal.woff2", "lib/barlow-latin-500-normal.woff2", "lib/barlow-latin-700-normal.woff2", "lib/exo-2-latin-800-italic.woff2", "lib/exo-2-latin-900-italic.woff2", "lib/three.js", "main.js", "mark.svg", "mobile.css", "mobile.js", "mountains.webp", "net.js", "pwa.js", "rear.webp", "showroom.js", "simulation.js", "software.js", "style.css", "telemetry.js", "world.js"];
+addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'}))))));
+addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('apex-gp-')&&n!==VERSION).map(n=>caches.delete(n)))).then(()=>clients.claim())));
+addEventListener('message',e=>{if(e.data==='skip')skipWaiting()});
+addEventListener('fetch',e=>{
+  const req=e.request;
+  if(req.method!=='GET'||new URL(req.url).origin!==location.origin)return;
+  e.respondWith(caches.open(VERSION).then(c=>c.match(req,{ignoreSearch:true})).then(hit=>hit||fetch(req)));
+});

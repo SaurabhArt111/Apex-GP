@@ -1,0 +1,10 @@
+{
+  "name": "apex-gp",
+  "version": "2.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node start.mjs",
+    "test": "node checks/racing.mjs && node checks/scene.mjs && node checks/mobile.mjs && node checks/online.mjs"
+  }
+}

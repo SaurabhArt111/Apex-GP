@@ -1,0 +1,241 @@
+import {CatmullRomCurve3,Vector3} from './lib/three.js';
+
+export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(x,y,t)=>x+(y-x)*t;
+export const mod=(x,y)=>(x%y+y)%y;
+export const circuits=[
+  {name:'Costa Veloce',country:'Italy',iso:'it',theme:'Riviera',time:'Golden hour',elev:1,
+    points:[[-310,150],[-310,-190],[-291,-295],[-210,-335],[-136,-310],[-54,-176],[42,-172],[153,-254],[265,-237],[340,-143],[296,-40],[106,45],[78,120],[153,150],[290,124],[327,171],[270,269],[85,323],[-120,309],[-246,317],[-305,273],[-310,228]]},
+  {name:'Sakura Ring',country:'Japan',iso:'jp',theme:'Alpine',time:'Daylight',elev:1.5,
+   points:[[-430,166],[-430,-190],[-416,-319],[-366,-360],[-300,-321],[-218,-86],[-136,-58],[-88,-106],[-92,-237],[-34,-304],[122,-330],[364,-322],[451,-261],[463,-171],[410,-117],[170,-82],[55,10],[122,68],[332,60],[429,139],[423,263],[311,316],[138,274],[-10,323],[-112,307],[-201,170],[-250,173],[-289,301],[-366,339],[-429,286]]},
+  {name:'Solara Bay',country:'UAE',iso:'ae',theme:'Desert',time:'Dusk',elev:0.32,
+   points:[[-360,155],[-360,-269],[-328,-372],[-223,-417],[0,-406],[130,-315],[266,-323],[352,-246],[361,-128],[307,-53],[198,-6],[126,129],[194,215],[331,254],[346,326],[283,390],[129,382],[-12,306],[-211,368],[-336,326],[-360,264]]}
+];
+export const colours=['#fc2629','#00cfff','#ffae13','#8058ff','#13e1ac','#fafafa','#ff5099','#99eb24'];
+export const fmt=t=>!t||!Number.isFinite(t)?'—:——.———':Math.floor(t/60)+':'+(Math.floor(t%60)+'').padStart(2,'0')+'.'+(Math.floor(t*1000%1000)+'').padStart(3,'0');
+export const gears=[0,88,125,157,191,228,266,303,352];
+export const rpm=c=>clamp(.39+.61*(c.v*3.6-gears[c.gear-1])/(gears[c.gear]-gears[c.gear-1]),.17,1);
+export function buildTrack(id){
+ const data=circuits[id],curve=new CatmullRomCurve3(data.points.map(([x,z])=>new Vector3(x,0,z)),true);
+ curve.arcLengthDivisions=5000;
+ const L=curve.getLength(), N=Math.round(L/3), ds=L/N;
+ const samples=Array.from({length:N},(_,i)=>{
+   const u=i/N, {x,z}=curve.getPointAt(u),{x:tx,z:tz}=curve.getTangentAt(u);
+   let y=(1-Math.cos(2*Math.PI*u))*(5.5*Math.sin(u*4*Math.PI)+2*Math.sin(u*Math.PI*8))*data.elev;
+   return {x,y,z,tx,tz};
+ });
+ const at=i=>samples[mod(i,N)];
+ const index=s=>mod(Math.round(s/ds),N);
+ const near=s=>samples[index(s)];
+ for(let i=0;i<N;i++){
+   const p=at(i),a=at(i-2),b=at(i+2);
+   p.k=(a.tx*b.tz-a.tz*b.tx)/(4*ds);
+   p.dy=(b.y-a.y)/(4*ds);
+   p.limit=clamp(Math.sqrt(29/Math.max(.0001,Math.abs(p.k)-.0017)),21,95);
+ }
+ for(let i=N*2-1;i>=0;i--){
+   let p=at(i);
+   p.limit=Math.min(p.limit,Math.sqrt(at(i+1).limit**2+ds*42));
+ }
+ for(let i=0;i<N;i++){
+   let p=at(i),current=0,future=0;
+   for(let j=-8;j<=8;j++){current+=at(i+j).k;future+=at(i+26+j).k}
+   p.line=clamp(28*current-19*future,-4.8,4.8);
+ }
+ const sample=(s,d=0)=>{
+  let u=mod(s,L)/ds,i=Math.floor(u),f=u-i,a=at(i),b=at(i+1),tx=mix(a.tx,b.tx,f),tz=mix(a.tz,b.tz,f);
+  return {x:mix(a.x,b.x,f)-tz*d,z:mix(a.z,b.z,f)+tx*d,y:mix(a.y,b.y,f),tx,tz,dy:mix(a.dy,b.dy,f),angle:Math.atan2(tx,-tz),k:mix(a.k,b.k,f)};
+ };
+ const xs=samples.map(p=>p.x),zs=samples.map(p=>p.z),left=Math.min(...xs),top=Math.min(...zs),w=Math.max(...xs)-left,h=Math.max(...zs)-top;
+ const map=s=>{const p=near(s);return [(p.x-left)/w,(p.z-top)/h]};
+ return {...data,id,L,N,ds,at,samples,near,sample,index,map,w,h};
+}
+export const tracks=circuits.map((_,i)=>buildTrack(i));
+// Numbered corners, found from curvature: one entry at the apex of each bend.
+export function corners(track){
+ const found=[];
+ let best=null,quiet=0;
+ for(let i=0;i<track.N;i++){
+  const k=track.at(i).k;
+  if(Math.abs(k)>.008){
+   if(best&&(Math.sign(k)!==Math.sign(best.k)||quiet>8)){found.push(best);best=null}
+   if(!best||Math.abs(k)>Math.abs(best.k))best={s:i*track.ds,k};
+   quiet=0;
+  }else quiet++;
+ }
+ if(best)found.push(best);
+ return found;
+}
+const aiNames=['Vega','Sato','Bianchi','Weber','Laurent','Avery','Rossi','Patel','Costa','Mori','Evans'];
+export class Race{
+ constructor(cfg,drivers,ghost=null){
+   this.cfg={...cfg};
+   this.track=tracks[cfg.track];this.t=0;this.count=3.4;this.laps=cfg.laps;
+   this.trial=cfg.mode===1;this.duo=cfg.mode===2;
+   this.players=cfg.humans||(this.duo?2:1);this.total=this.trial?1:this.players+cfg.ai;this.owned=null;
+   this.cars=[];this.order=[];this.recording=[];this.ghost=ghost;
+   this.done=false;this.bestRun=null;
+   let grid=Math.min(Math.floor(this.total*.55),this.total-this.players);
+   for(let i=0;i<this.total;i++){
+     let human=i<this.players, ai=i-this.players, slot=human?grid+i:ai>=grid?ai+this.players:ai;
+     const d=this.trial?0:slot%2?-3:3,s=this.trial?0:-slot*8-4;
+     let car={id:i,human,s,d,v:0,yaw:0,steer:0,gear:1,energy:100,boost:false,brake:0,gas:0,slip:0,flash:0,hit:0,
+      rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera,
+      name:human?drivers[i].name:aiNames[ai],color:human?drivers[i].color:mod(ai*3+2,8),num:human?drivers[i].num:[41,12,86,3,56,23,17,63,91,32,18][ai],
+      reflex:.13+.36*mod(slot*3.147,1),pace:(1-.013*slot)*[.76,.92,1.06][cfg.skill],lane:0,shift:0,back:false,prompt:'',promptTime:0};
+     this.cars.push(car);
+   }
+   this.humans=this.cars.slice(0,this.players);this.sort();
+ }
+ sort(){
+   this.order=this.cars.slice().sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:a.finish?-1:b.finish?1:b.s-a.s);
+   this.order.forEach((c,i)=>c.rank=i+1);
+ }
+ // Where to draw a car: between the last two physics steps, so motion stays even at any refresh rate.
+ view(c,a=this.alpha??1){
+  const p=c.prev;
+  if(!p||Math.abs(c.s-p.s)>2||Math.abs(c.d-p.d)>.5)return c;
+  return {s:mix(p.s,c.s,a),d:mix(p.d,c.d,a),yaw:mix(p.yaw,c.yaw,a)};
+ }
+ shift(c,dir){
+  if(!this.cfg.manual||c.finish||!c.human)return;
+  if(dir<0&&c.v*3.6>gears[c.gear-1]+12)return;
+  c.gear=clamp(c.gear+dir,1,8);c.shift=.085;
+ }
+ reset(c){
+  if(!c||c.finish||this.count>0)return;
+  c.s-=5;c.v=Math.min(c.v,16);c.yaw=c.steer=c.d=0;c.gear=1;c.hit=.8;
+  c.s=Math.max(c.s,c.lap?c.lap*this.track.L:-150);c.prompt='Back on track';c.promptTime=1;
+ }
+ delta(s){const L=this.track.L;return mod(s+L/2,L)-L/2}
+ ai(c,p,dt){
+   let target=p.line*.68,pace=p.limit*c.pace;
+   const slot=Math.max(0,1-this.t/5);
+   if(this.t<c.reflex)return {gas:0,brake:0,steer:0};
+   let closest=40;
+   for(let o of this.cars){
+    if(o===c||o.finish||o.gone)continue;
+    let dist=this.delta(o.s-c.s);
+    if(dist>-.1&&dist<closest&&Math.abs(c.d-o.d)<3.2){
+      closest=dist;
+      target=o.d>0?o.d-3.45:o.d+3.45;
+      if(dist<12&&Math.abs(c.d-o.d)<2.35)pace=Math.min(pace,o.v+Math.max(-9,(dist-7)*1.8));
+    }
+   }
+   target=clamp(target,-5.9,5.9);
+   if(slot>.72)target=c.d;
+   let yaw=clamp((target-c.d)/Math.max(9,c.v*.50),-.205,.205);
+   c.yaw=mix(c.yaw,yaw,Math.min(1,dt*5.1));
+   return {gas:clamp((pace-c.v)*.47,0,1)*Math.min(1,c.pace+.09),brake:clamp((c.v-pace)*.25,0,1),steer:p.k*50};
+ }
+ drive(c,inp,dt){
+   const T=this.track,p=T.near(c.s),pilot=c.human&&!c.finish;
+   const off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>7.7&&!off;
+   const drive=pilot?inp:this.ai(c,p,dt);
+   let {gas,brake,steer}=drive;
+   c.back=pilot&&drive.back;
+   c.hit=Math.max(0,c.hit-dt);c.flash=Math.max(0,c.flash-dt);c.promptTime-=dt;
+   c.steer=mix(c.steer,steer,Math.min(dt*(steer?7:10),1));
+   const assist=this.cfg.assist;
+   if(pilot){
+     const k=p.k/(1-p.k*c.d);
+     const grip=(off?9:kerb?21:28)+.004*c.v*c.v;
+     const force=k*c.v*c.v;
+     const feed=assist===2?.895:assist===1?.74:.24;
+     const sensitivity=[1,.9,.77][assist];
+     const input=c.steer*sensitivity*grip;
+     const lat=clamp(force*feed+input,-grip,grip);
+     let accel=(lat-force);
+     if(assist===2)accel-=c.d*.9;
+     c.yaw+=clamp(accel,-58,58)/Math.max(12,c.v)*dt;
+     c.yaw*=Math.exp(-dt*(2.15+assist*.65));
+     c.yaw=clamp(c.yaw,-.53,.53);
+     if(assist===2&&c.v>p.limit*.92){brake=Math.max(brake,clamp((c.v-p.limit*.92)*.33,0,1))}
+     c.slip=clamp((Math.abs(force)-grip)/22,0,1);
+   }
+   if(c.finish){gas=0;brake=.48}
+   c.brake=brake;c.gas=gas*(1-brake);
+   c.boost=pilot&&drive.boost&&c.energy>(c.boost?.001:1.5)&&gas>.2&&brake<.1;
+   c.energy=clamp(c.energy+dt*(c.boost?-18:brake*13+(gas<.3?3:.65)),0,100);
+   let draft=false;
+   for(let o of this.cars){
+    if(o===c||o.finish||o.gone)continue;
+    let gap=this.delta(o.s-c.s);
+    if(gap>5&&gap<27&&Math.abs(o.d-c.d)<2.15&&c.v>31)draft=true;
+   }
+   c.draft=draft;c.shift=Math.max(0,c.shift-dt);
+   if(!pilot||!this.cfg.manual){
+    if(c.v*3.6>=gears[c.gear]-1&&c.gear<8){c.gear++;c.shift=.06}
+    else if(c.v*3.6<gears[c.gear-1]-11&&c.gear>1)c.gear--;
+   }
+   let motor=(13.6-.062*c.v)*(c.shift>0?.25:1)*(off?.43:1)*(c.gear>1&&c.v*3.6<gears[c.gear-1]-12?.44:1);
+   if(c.v*3.6>=gears[c.gear]+1&&c.gear<8){motor=0;draft=false;c.boost=false}
+   const drag=.6+.0009*c.v*c.v+(off?c.v*.49:0)+(kerb?1.5:0)+c.slip*7;
+   c.v=clamp(c.v+dt*(c.gas*motor+(c.boost?4.9:0)+(draft?2:0)-brake*(off?15:30+.0011*c.v*c.v)-drag-9.8*p.dy),0,99);
+   c.d+=Math.sin(c.yaw)*c.v*dt;
+   c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23);
+   if(Math.abs(c.d)>13.55){
+    c.d=Math.sign(c.d)*13.54;c.yaw=-Math.sign(c.d)*.16;
+    if(c.hit<=0){c.v*=.62;c.flash=.22;c.hit=.55}
+   }
+   if(!c.finish&&c.s>=(c.lap+1)*T.L){
+    const cross=this.t-(c.s-(c.lap+1)*T.L)/Math.max(1,c.v);
+    c.last=cross-c.lapStart;c.lapStart=cross;c.lap++;c.split=this.t;
+    if(c.last<c.best){
+      c.best=c.last;
+      if(this.trial){this.bestRun={time:c.last,frames:this.recording};if(!this.ghost||c.last<(this.ghost.ghostTime||this.ghost.time))this.ghost=this.bestRun;}
+    }
+    if(this.trial)this.recording=[];
+    if(c.lap>=this.laps)c.finish=cross;
+   }
+ }
+ // Dead reckoning for cars simulated on another computer, easing out the latest correction.
+ coast(c,dt){
+  if(c.gone||c.finish)return;
+  const e=c.err||(c.err={s:0,d:0}),k=Math.min(1,dt*10);
+  c.s+=c.v*Math.cos(c.yaw)*dt+e.s*k;c.d+=e.d*k;e.s*=1-k;e.d*=1-k;
+  c.flash=Math.max(0,c.flash-dt);
+ }
+ step(dt,inputs){
+  if(this.done)return;
+  if(this.count>0){this.count-=dt;return}
+  this.t+=dt;
+  const mine=c=>!this.owned||this.owned.has(c.id);
+  for(let c of this.cars){
+   c.prev={s:c.s,d:c.d,yaw:c.yaw};
+   if(mine(c))this.drive(c,inputs[c.id],dt);else this.coast(c,dt);
+  }
+  // Another player's car is only moved by its owner, never by our collision response.
+  const remote=this.owned?this.cars.filter(c=>!mine(c)).map(c=>[c,c.s,c.d,c.v,c.yaw]):[];
+  for(let i=0;i<this.cars.length;i++)for(let j=i+1;j<this.cars.length;j++){
+    let a=this.cars[i],b=this.cars[j],ds=this.delta(b.s-a.s),dd=b.d-a.d;
+    if(a.finish||b.finish||a.gone||b.gone||Math.abs(ds)>=5.05||Math.abs(dd)>=2.05)continue;
+    if(Math.abs(ds)>3.7&&Math.abs(dd)<1.78){
+      let f=ds>0?b:a,r=ds>0?a:b;
+      let impact=Math.max(0,r.v-f.v);
+      r.v=Math.max(0,Math.min(r.v,f.v-.8));f.v+=impact*.1;
+      r.s=Math.max(r.s-5.06+Math.abs(ds),r.lap?this.track.L*r.lap:-200);
+      if(impact>4&&r.hit<=0){r.flash=.19;r.hit=.32}
+    }else{
+      let m=(2.06-Math.abs(dd))*.51*Math.sign(dd||1);
+      a.d=clamp(a.d-m,-13.54,13.54);b.d=clamp(b.d+m,-13.54,13.54);
+      a.yaw-=m*.038;b.yaw+=m*.038;
+      for(let c of [a,b])if(c.hit<=0){c.v*=.96;c.hit=.35;c.flash=.12}
+    }
+  }
+  for(const [c,s,d,v,yaw] of remote)Object.assign(c,{s,d,v,yaw});
+  this.sort();
+  let c=this.humans[0];
+  if(this.trial&&!c.finish&&this.recording.length<=Math.floor((this.t-c.lapStart)*10)){
+    this.recording.push([+mod(c.s,this.track.L).toFixed(2),+c.d.toFixed(2),+c.yaw.toFixed(3)]);
+  }
+  if(this.cars.every(c=>!c.human||c.finish||c.gone))this.done=true;
+ }
+ ghostFrame(){
+   if(!this.trial||!this.ghost||!this.cfg.ghost)return null;
+   const t=(this.t-this.humans[0].lapStart)*10,i=Math.floor(t),f=this.ghost.frames;
+   if(i+1>=f.length)return null;
+   return f[i].map((v,j)=>mix(v,f[i+1][j],t-i));
+ }
+}
+
+
