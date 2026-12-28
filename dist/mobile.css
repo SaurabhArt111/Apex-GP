@@ -233,7 +233,7 @@ body[data-page="home"] #pwaBar{display:flex}
 
 /* ---- Version 3: race HUD, effects page, loading screen, online ---- */
 .hud{background:linear-gradient(180deg,#0003,transparent 22%,transparent 84%,#0003)}
-.hud.hit{box-shadow:inset 0 0 6em #ff183b66;transition:box-shadow .1s}
+.hud.hit{box-shadow:inset 0 0 4em #ff183b30;transition:box-shadow .1s}
 .hud .left .board{width:17em;gap:.16em;padding:.4em}
 .board .entry{grid-template-columns:1.5em 1fr auto;padding:.28em .55em;border-radius:.15em}
 .board .entry span:last-child{color:#aeb6c6;font-weight:700}
@@ -282,5 +282,5 @@ body[data-page=effects] #game:not([hidden])~#interface{background:linear-gradien
 @media(orientation:portrait){.hud .sectors,.hud .best{display:none}.turn{top:20%;font-size:.8em}.touchmode .turn{bottom:auto;top:20%}.hud .mapbox{width:12em;height:8.6em}}
 @media(prefers-reduced-motion:reduce){.gauge.limit .rev i,.tip.busy:before{animation:none}}
 
-body:not([data-page=race]) #overlay,body:not([data-page=race]) #tools,body:not([data-page=race]) .tools2,body:not([data-page=race]) .touch{visibility:hidden}
+body:not([data-page=race]):not([data-page=watch]) #overlay,body:not([data-page=race]) #tools,body:not([data-page=race]) .tools2,body:not([data-page=race]) .touch{visibility:hidden}
 body[data-page=online] .scores{max-height:none;margin-bottom:.6em}body[data-page=online] .scores .line{display:grid;grid-template-columns:1.6em 1fr auto auto;border-radius:0;border-left:4px solid var(--col);padding:.55em 1em;min-height:2.6em}body[data-page=online] .mine{background:#414957b0}

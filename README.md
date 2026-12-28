@@ -1,20 +1,29 @@
-# Apex GP · Version 5
+# Apex GP · Version 6
 
 ## Quick start
 
-Open `Apex-GP-v5-Play.html` in a recent desktop browser for solo play, split screen or online rooms. This one file contains the whole game. Choose the Node launcher below for web app installation, or editing. In a room, everyone should run the same version.
+Open `Apex-GP-v6.1-Play.html` in a recent desktop browser for solo play, split screen or online rooms. This one file contains the whole game. Choose the Node launcher below for web app installation, or editing. In a room, everyone should run the same version.
 
-## What's new in version 5
+## What's new in version 6.1
 
-- **26 circuits.** The three originals plus 23 that follow the outlines of real Grand Prix circuits, at a shorter length. Eleven kinds of scenery, from harbour and street night races to desert and forest.
-- **New car and cockpit.** The supplied car and steering wheel models, cut from about 590,000 triangles to 72,000. The wheel turns, and its screen shows gear, speed, position, lap, time, ERS and rev lights.
-- **Phones get real 3D.** The game now tries several ways to start the 3D renderer before falling back to the simple view, and it picks a lighter setting on phones. Settings shows which renderer is running.
-- **Rotation.** Turning a phone during a race, pause or menu redraws straight away.
-- **Phone layout.** Map always visible, larger pedals, menus for portrait and landscape.
-- **Online over the internet.** No server or `--lan` needed. See Play online.
-- **Less waviness.** Heat haze is weaker and never touches the cars. Settings → Camera motion → Steady removes it.
+- **Online rooms work between networks that block direct links**, such as mobile data and hostel or office Wi-Fi. The game tries a direct link first and switches to an internet relay after three seconds. Everyone needs version 6.1.
+- **Flyby and Aerial replay cameras** glide with the car. They no longer cut or swap sides.
+- The loading bar moves again.
 
-Still here from version 4: camera motion levels, proximity arrows, Elite AI, instant replay and lap analysis.
+## What's new in version 6
+
+- **Every page has its own address**, such as `#/circuits` or `#/race/monte-carlo`. The browser's back and forward buttons work. Going back during a race opens the race menu first.
+- **Landscape first on phones.** Held upright, the game shows a rotate animation. Rotate for me turns the picture where the browser allows it. Stay upright keeps the portrait layout.
+- **Easier phone driving.** Gas is automatic, Brake covers the right side, and the steering centre follows your thumb. Guided assists are the phone default. Settings has arrow buttons, tilt steering and manual gas.
+- **3D on more phones.** The game now also runs in 3D on WebGL 1. If an in-app window blocks 3D completely, the game says so and offers to open Chrome.
+- **Full screen safety.** Some in-app windows show black in full screen. The first time, full screen switches itself off after six seconds unless you tap.
+- **Replay** covers the last 90 seconds, has its own button during the race, and works after online races.
+- **Watch the others.** Finish an online race early and you follow the drivers still racing. Switch driver and camera, or go to the results.
+- **Softer crashes.** The car in front is nudged, not launched. Walls no longer throw you back across the road.
+- **Heat haze is back** above hot tarmac, behind rivals and behind your own exhaust. ERS and downshifts show flame. Settings → Visual effects switches haze off.
+- **New teal and orange look**, with a ray-traced menu picture of the car.
+
+From version 5: 26 circuits, the real car and wheel models, and online racing over the internet.
 
 ### Instant replay controls
 
@@ -43,7 +52,7 @@ If you already have Python 3 installed, you can also run `python3 -m http.server
 
 Use WASD or the arrow keys for a solo race. In local split screen, Player 1 uses WASD and Player 2 uses the arrows. Open Controls for the full keyboard, mouse and controller layouts.
 
-On touchscreens, drag horizontally on the left to steer. Slide up on the right to accelerate and down to brake. Each split-screen player uses their own half. Choose Settings → Touch controls to change modes.
+On touchscreens, slide your left thumb to steer and hold Brake with your right thumb. The gas is automatic unless you switch it off in Settings. Each split-screen player uses their own half.
 
 Driver profiles, settings and lap records are local to each browser and web address. Your online game saves stay on the original address.
 
@@ -55,7 +64,7 @@ Up to 8 real drivers, each on their own device, plus AI (12 cars at most).
 2. Choose Create room. When the game is on a web address, Send invite link opens the room directly for your friends. Otherwise tell them the 4 letter code.
 3. Quick match pairs you with whoever else is waiting.
 
-**Over the internet.** This works from any static web host, from `node start.mjs`, and from `Apex-GP-v5-Play.html`. The browser of the player who creates the room runs it. Players connect directly to each other. The free public PeerJS service is used only to introduce them. If the player who created the room leaves, the race continues against AI. Some company, school and mobile networks block direct connections. In that case try another network or use your own server.
+**Over the internet.** This works from any static web host, from `node start.mjs`, and from `Apex-GP-v6.1-Play.html`. The browser of the player who creates the room runs it. Players connect directly to each other. The free public PeerJS service is used only to introduce them. If the player who created the room leaves, the race continues against AI. If a network blocks that, messages go through a free public MQTT service (EMQX, HiveMQ or Eclipse) instead. Those services are meant for light use and carry no guarantee. Driver names and car positions sent that way are not private. Set `globalThis.APEX_RELAY` to use your own service, or run your own server as described below.
 
 **Your own server.** Run `node start.mjs --lan` on one computer for a Wi-Fi game, or on any Node 22 host behind HTTPS (it reads `PORT`). The game detects it and uses it automatically.
 
@@ -78,7 +87,7 @@ All game files are editable directly in `dist/`. There is no compilation step or
 | fx.js | Effect switches, graphics levels, paint, asphalt, leaf and shadow shaders |
 | sky.js, particles.js, post.js | Sky and lighting; smoke and ripples; sun rays, haze, blur and colour |
 | world.js | Renderer: cameras, reflections, shadow cascades and the frame itself |
-| net.js, rooms-core.js, server/rooms.mjs | Online racing: connections, room rules, optional server |
+| net.js, relay.js, rooms-core.js, server/rooms.mjs | Online racing: connections, room rules, optional server |
 | mobile.js | Touch gestures, text selection and fullscreen handling |
 | telemetry.js, icons.js | Race dashboard, map, sound, symbols |
 | software.js, showroom.js | Fallback race and garage graphics for browsers without WebGL |
@@ -87,7 +96,7 @@ All game files are editable directly in `dist/`. There is no compilation step or
 
 ## Graphics
 
-Settings → Graphics picks Performance, Adaptive or High. Adaptive lowers resolution first, then effects, if the device cannot hold its frame rate. Settings → Visual effects switches each of the 11 effects on its own, also while a race is paused. The 3D renderer needs WebGL 2. Devices without floating-point targets get 3D without after-effects. A flat canvas view is the last resort.
+Settings → Graphics picks Performance, Adaptive or High. Adaptive lowers resolution first, then effects, if the device cannot hold its frame rate. Settings → Visual effects switches each of the 11 effects on its own, also while a race is paused. The full 3D renderer uses WebGL 2. Devices with only WebGL 1, or without floating-point targets, get 3D without after-effects. A flat canvas view is the last resort.
 
 ## Install and offline play (2.1)
 
@@ -95,7 +104,7 @@ Host the `dist` folder over HTTPS. After one online visit the game works offline
 
 ## Test and host
 
-Run `npm test` from this folder to execute the race, scene, mobile, replay, timing and online checks. The online suite runs a temporary loopback room using real sockets and timers. Run `node standalone.mjs` to regenerate the offline file after editing the game. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
+Run `npm test` from this folder to execute the race, scene, mobile, replay, timing, online, crash and phone driving checks. The online suite runs a temporary loopback room using real sockets and timers. Run `node standalone.mjs` to regenerate the offline file after editing the game. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
 
 To host a copy, upload the contents of `dist/` to a static web host and keep all subfolders intact. Serve the game over HTTPS for mobile use. The launcher and tests stay on your computer.
 
@@ -104,6 +113,7 @@ To host a copy, upload the contents of `dist/` to a static web host and keep all
 - Car: based on "2026 Cadillac MAC-26" by Dave Love SketchFab ([sketchfab.com/Tyler_Dave](https://sketchfab.com/Tyler_Dave)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recoloured, badges removed, reduced.
 - Steering wheel: based on "Race Steering wheel - Lamborghini Essenza SCV12" by SDC PERFORMANCE ([sketchfab.com/3Duae](https://sketchfab.com/3Duae)), CC BY 4.0. Badge and screen replaced, reduced.
 - Circuit outlines: [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT.
+- Menu picture: rendered for this game in Blender with the same car model, so the car credit applies to it too.
 - Three.js and PeerJS, MIT. Fonts: Exo 2 and Barlow, OFL. Notices are in `dist/lib`.
 
 Keep the two model credits if you share the game. Unofficial and not associated with Formula 1 or any team.

@@ -4,9 +4,9 @@ import {formula} from './formula.js';
 import {realCar,hasModel,modelsReady} from './carmodel.js';
 import {clamp,mix,mod,puddles,rpm} from './simulation.js';
 import {buildCircuit} from './circuit.js';
-import {carPart,U,on,LEVELS,SPLITS,makeTextures} from './fx.js';
+import {OLD,carPart,U,on,LEVELS,SPLITS,makeTextures} from './fx.js';
 import {Sky,skyReady} from './sky.js';
-import {Particles,Ripples} from './particles.js';
+import {Particles,Ripples,Flame} from './particles.js';
 import {Post} from './post.js';
 
 const PI=Math.PI,still=typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,10 +43,13 @@ export function vehicle(car,ghost=false){return hasModel()?realCar(car,{ghost,he
 
 // Swap in the plain canvas renderer once if this device has no usable GPU.
 export async function raceRenderer(renderer){
+ // A phone can refuse the graphics chip for a moment while it is waking up, so ask a few more times first.
+ for(let i=0;i<3&&renderer instanceof Renderer&&renderer.fallback;i++){await new Promise(r=>setTimeout(r,180*(i+1)));renderer=new Renderer()}
  if(renderer instanceof Renderer&&renderer.fallback){const {CanvasRenderer,assetsReady}=await import('./software.js');await assetsReady;return new CanvasRenderer()}
  await Promise.all([skyReady,modelsReady()]);return renderer;
 }
 
+const PIPE=[0,.5,2.32]; // where the exhaust ends, seen from the middle of the car
 const AUTO=[[1,2],[.85,2],[.85,1],[.72,1],[.6,1],[.62,0],[.5,0],[1,-1]]; // [resolution, effect tier], best first
 export class Renderer{
  constructor(){
@@ -56,11 +59,13 @@ export class Renderer{
   for(const opt of [{powerPreference:'high-performance',antialias:!phone},{antialias:false},{antialias:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:false}]){
    canvas=document.createElement('canvas');try{gl=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,...opt})}catch{}if(gl)break;
   }
+  // Older drivers and some in-app viewers only offer WebGL 1. It still shows the real 3D scene, without the after-effects.
+  if(!gl){canvas=document.createElement('canvas');try{gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:!phone});this.old=OLD.on=!!gl}catch{}}
   if(!gl){this.fallback=true;return}
   try{this.r=new T.WebGLRenderer({canvas,context:gl})}catch(e){this.fallback=true;this.report=String(e?.message||e);return}
   // Without floating-point targets the same 3D scene is drawn straight to the screen, minus the after-effects.
-  this.hdr=!!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'));
-  const info=gl.getExtension('WEBGL_debug_renderer_info');this.gpu=String(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'GPU').replace(/ANGLE \(|\)$/g,'').slice(0,60);this.report='';
+  this.hdr=!this.old&&!!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'));
+  const info=gl.getExtension('WEBGL_debug_renderer_info');this.gpu=String(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'GPU').replace(/ANGLE \(|\)$/g,'').slice(0,60);this.report=this.old?'WebGL 1':'';
   this.r.debug.onShaderError=(g,p,v,f)=>{this.report='Shader: '+(g.getShaderInfoLog(f)||g.getShaderInfoLog(v)||g.getProgramInfoLog(p)||'').slice(0,160);console.error(this.report)};
   this.camera=new T.PerspectiveCamera(64,1,.3,2600);this.camera.layers.enable(1);this.camera.layers.enable(2);
   this.r.shadowMap.type=phone?T.PCFShadowMap:T.PCFSoftShadowMap;this.r.info.autoReset=true;this.gear=phone?2:0;this.views=[];
@@ -130,7 +135,7 @@ export class Renderer{
   const line=this.line=new T.InstancedMesh(new T.PlaneGeometry(1.05,1.9),new T.MeshBasicMaterial({map:new T.CanvasTexture(arrow),transparent:true,opacity:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),34*race.players);
   line.frustumCulled=false;line.layers.set(1);line.renderOrder=2;for(let i=0;i<line.count;i++)line.setColorAt(i,new T.Color());scene.add(line);
   this.obj=new T.Object3D();this.tint=new T.Color();
-  this.particles=new Particles(s);this.ripples=new Ripples();if(this.hdr)this.post||=new Post(this.r);
+  this.flame=new Flame();scene.add(this.flame.mesh);this.pop=0;this.particles=new Particles(s);this.ripples=new Ripples();if(this.hdr)this.post||=new Post(this.r);
   this.views=race.humans.map(()=>({fresh:true,prev:new T.Matrix4(),dist:7.25,yaw:0,lat:0,trauma:0,fov:62}));
   scene.traverse(o=>{if(!o.isDirectionalLight)o.updateMatrix()});scene.updateMatrixWorld(true);
   this.tags=null;
@@ -203,7 +208,7 @@ export class Renderer{
  wheel(q,z,x){return this.race.track.sample(q.s+z,q.d+x)}
  // Smoke, dust, spray, sparks and ripples from what each car is really doing.
  emit(dt){
-  const {race,particles:P,ripples:R}=this,Tk=race.track,K=Tk.look,lead=race.humans[0];
+  const {race,particles:P,ripples:R}=this,Tk=race.track,K=Tk.look,lead=race.watch||race.humans[0];
   if(!P||dt<=0)return;
   const smoky=on.smoke.value,few=this.tier===0?.4:1,tick=(rate)=>Math.random()<rate*dt*few;
   const lp=Tk.sample(lead.s,lead.d);R.follow(lp.x,lp.z);
@@ -238,20 +243,21 @@ export class Renderer{
   const motion=still?0:[0,.57,1][race.cfg.motion??1];
   const cut=V.fresh||V.mode!==mode||V.s===undefined||Math.abs(q.s-V.s)>v*dt*2+3;if(cut)V.fresh=true;V.mode=mode;V.s=q.s;
   if(race.replay&&mode>=3){
-   const p=Tk.sample(q.s,q.d),block=Math.floor((q.s+39)/103);
-   if(block!==V.block&&mode===3)V.fresh=true;
-   V.block=block;
-   const station=block*103+22,side=Tk.near(station).k>0?-1:1;
-   let target=p;
+   // Both views glide with the car and never cut. Everything comes from the replay clock, so scrubbing gives the same picture.
+   const p=Tk.sample(q.s,q.d),t=race.t,edge=x=>clamp(x,-12.2,12.2);let target;
+   // The heading is averaged over a stretch of road, which takes the twitch out of kerbs and quick direction changes.
+   let hx=0,hz=0,hy=0;for(let k=-3;k<=3;k++){const n=Tk.sample(q.s+k*9);hx+=n.tx;hz+=n.tz;hy+=n.y/7}const l=Math.hypot(hx,hz)||1;hx/=l;hz/=l;
    if(mode===3){
-    const pos=Tk.sample(station,side*11.6);
-    cam.position.set(pos.x,pos.y+4.3,pos.z);
-    const range=cam.position.distanceTo(new T.Vector3(p.x,p.y,p.z));
-    cam.fov=clamp(2*Math.atan(7.9/(range*Math.min(1,wide)))*180/PI,14,94);
+    // Flyby: a slow drone. It drifts from behind the car to its side and back, always on the same side.
+    const a=.62+.5*Math.sin(t*.16),far=(wide<1?13:9.6)+1.5*Math.sin(t*.11+1),along=-Math.cos(a)*far,side=Math.sin(a)*far;
+    const want=q.d+side,over=Math.max(0,want-12.2),d=edge(want);
+    const x=p.x-hz*(d-q.d)+hx*along,z=p.z+hx*(d-q.d)+hz*along;
+    cam.position.set(x,hy+2.7+.9*Math.sin(t*.13+2)+over*.35,z);
+    const road=Tk.sample(q.s+along,d);cam.position.y=Math.max(cam.position.y,road.y+1.5);
+    target={x:p.x+hx*1.6,y:p.y*.5+hy*.5+.15,z:p.z+hz*1.6};cam.fov=clamp(46/Math.min(1,wide),46,82);
    }else{
-    const pos=Tk.sample(q.s-18,q.d*.3+10);
-    cam.position.set(pos.x,p.y+20,pos.z);
-    target=Tk.sample(q.s+6,q.d*.7);cam.fov=clamp(50/Math.min(1,wide),50,92);
+    const d=edge(q.d*.4);cam.position.set(p.x-hz*(d-q.d)-hx*17,hy+16.5,p.z+hx*(d-q.d)-hz*17);
+    target={x:p.x+hx*7,y:hy,z:p.z+hz*7};cam.fov=clamp(48/Math.min(1,wide),48,90);
    }
    cam.aspect=wide;cam.near=.24;cam.updateProjectionMatrix();
    cam.lookAt(target.x,target.y+.58,target.z);cam.updateMatrixWorld();
@@ -260,7 +266,7 @@ export class Renderer{
   const ease=(a,b,r)=>cut?b:mix(a,b,1-Math.exp(-r*dt));
   const pull=clamp(((c.gas||0)*(1-v/110)-(c.brake||0)*1.1)*.75+(c.boost?.35:0),-1,1);
   V.pull=ease(V.pull||0,pull,3.2);V.yaw=ease(V.yaw,q.yaw,chase?6.5:30);V.lat=ease(V.lat,c.steer||0,4);
-  if(c.flash>0&&!V.hit)V.trauma=Math.min(1,V.trauma+.25+.5*(c.knock||.3));V.hit=c.flash>0;V.trauma=Math.max(0,V.trauma-dt*1.7);
+  if(c.flash>0&&!V.hit)V.trauma=Math.min(.6,V.trauma+.1+.22*(c.knock||.3));V.hit=c.flash>0;V.trauma=Math.max(0,V.trauma-dt*1.7);
   const rumble=motion*(Math.abs(q.d)>9.4?Math.min(v*.0011,.045):Math.abs(q.d)>8.05?Math.min(v*.0006,.026):v*v*2.2e-7),hit=motion*V.trauma**2*.13;
   const field=chase?Math.max(48,60-6*(wide-1.6)):67;V.fov=ease(V.fov,clamp(field+3+motion*(v*.07-3+(c.boost?2.8:0)),41,88),4);
   cam.fov=V.fov;cam.aspect=wide;cam.near=chase||c.back?.35:.12;cam.updateProjectionMatrix();
@@ -303,7 +309,7 @@ export class Renderer{
   this.emit(dt);
   const drawLine=race.cfg.line,per=34;
   for(let idx=0;idx<race.players;idx++){
-   const c=race.humans[idx],V=this.views[idx],{q,p,mode,chase}=this.look(c,V,w,h,dt);
+   const c=!idx&&race.watch||race.humans[idx],V=this.views[idx],{q,p,mode,chase}=this.look(c,V,w,h,dt);
    const motion=still?0:[0,.57,1][race.cfg.motion??1];
    cars.forEach((m,i)=>{
     const o=race.cars[i],gap=race.delta(o.s-q.s),own=o===c;if(own)o.rev=rpm(o);m.cockpit(own&&mode===1,o,race);
@@ -327,6 +333,9 @@ export class Renderer{
    r.setScissorTest(false);r.shadowMap.needsUpdate=false;
    if(!V.fresh||this.frame>1){if(idx===0&&on.mirror.value)this.mirror(cars[c.id],cars[c.id].position,V.fresh?6-this.face:L.faces)}
    U.uMirror.value=on.mirror.value&&this.mirrored&&L.faces?1:0;
+   {const F=this.flame,m=cars[c.id];if(this.gearWas>c.gear&&c.v>18&&c.brake>.2)this.pop=.17;this.gearWas=c.gear;this.pop=Math.max(0,this.pop-dt);
+    const heat=c.boost?.62+.2*Math.sin(U.uTime.value*47):this.pop*6;F.power.value=mix(F.power.value,Math.min(1,heat),Math.min(1,dt*22));F.kind.value=c.boost?1:0;
+    F.mesh.visible=!!on.smoke.value&&chase&&idx===0&&F.power.value>.03&&!c.gone;if(F.mesh.visible){F.mesh.position.set(0,PIPE[1],PIPE[2]).applyMatrix4(m.matrixWorld);F.mesh.quaternion.copy(m.quaternion);F.mesh.updateMatrixWorld()}}
    this.sky.mesh.position.copy(cam.position);
    this.cascades(cam,L.shadow);r.shadowMap.needsUpdate=!!on.shadows.value;
    if(direct){
@@ -346,13 +355,16 @@ export class Renderer{
    const rays=this.allowed('rays')&&facing>.05?clamp((facing-.05)*2.2,0,1)*clamp(1.9-Math.max(Math.abs(sv.x),Math.abs(sv.y)),0,1):0;
    if(rays>0){const m=P.raysMat.uniforms;m.tScene.value=P.main.texture;m.tDepth.value=P.main.depthTexture;m.uSun.value.set(sv.x*.5+.5,sv.y*.5+.5);m.uAspect.value=w/h;m.uPower.value=rays;P.run(P.raysMat,P.rays)}
    P.haze.forEach(z=>z.z=0);
+   const wave=[0,.9,1.2][race.cfg.motion??1];
    if(motion&&this.allowed('haze')){
-    const list=race.cars.map(o=>[o,race.delta(o.s-q.s)]).filter(([o,g])=>!o.gone&&o.v>1&&g<42&&g>3.5&&o!==c).sort((a,b)=>a[1]-b[1]).slice(0,6);
+    const list=race.cars.map(o=>[o,race.delta(o.s-q.s)]).filter(([o,g])=>!o.gone&&o.v>1&&g<42&&g>3.5&&o!==c).sort((a,b)=>a[1]-b[1]).slice(0,5);
+    // The air behind your own exhaust shimmers too, most of all under ERS.
+    if(chase&&c.v>6){const e=Tk.sample(q.s-3.1,q.d),v=new T.Vector3(e.x,e.y+.95,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1)P.haze[5].set(v.x*.5+.5,v.y*.5+.5,clamp((c.boost?.95:.6)/(far*Math.tan(cam.fov*PI/360)),0,.3),1)}
     list.forEach(([o],i)=>{const a=race.view(o),e=Tk.sample(a.s-3,a.d),v=new T.Vector3(e.x,e.y+.62,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1&&Math.abs(v.x)<1.3)P.haze[i].set(v.x*.5+.5,v.y*.5+.5,clamp(.62/(far*Math.tan(cam.fov*PI/360)),0,.2),far-1.2)});
    }
    u.tScene.value=P.main.texture;u.tDepth.value=P.main.depthTexture;u.tSmoke.value=P.smoke.texture;u.tRays.value=P.rays.texture;u.tB1.value=P.b1[0].texture;u.tB2.value=P.b2[0].texture;
    u.uInv.value.copy(inv);u.uPrev.value.copy(V.prev);u.uCam.value.copy(cam.position);u.uAspect.value=w/h;u.uSunC.value.set(this.sky.info.sun).multiplyScalar(1.0);
-   u.uMotion.value=motion;u.uSmoke.value=smoke?1:0;u.uRays.value=rays>0?1:0;u.uBlur.value=this.allowed('blur')&&motion&&dt>0&&dt<.09&&!V.fresh?clamp(.006/dt,0,1)*Math.sqrt(motion):0;u.uHot.value=motion&&this.allowed('haze')?Tk.look.heat*.6:0;u.uGround.value=p.y;u.uExp.value=this.sky.info.exposure;u.uPx.value.set(1/rw,1/rh);u.uSharp.value=scale<.99?.35:.16;
+   u.uMotion.value=wave;u.uSmoke.value=smoke?1:0;u.uRays.value=rays>0?1:0;u.uBlur.value=this.allowed('blur')&&motion&&dt>0&&dt<.09&&!V.fresh?clamp(.006/dt,0,1)*Math.sqrt(motion)*(race.replay&&mode>=3?.4:1):0;u.uHot.value=motion&&this.allowed('haze')?(.35+Tk.look.heat)*1.1:0;u.uGround.value=p.y;u.uExp.value=this.sky.info.exposure;u.uPx.value.set(1/rw,1/rh);u.uSharp.value=scale<.99?.35:.16;
    P.quad.material=P.finalMat;r.setRenderTarget(null);r.setViewport(0,idx===0?this.height-h:0,w,h);r.setScissor(0,idx===0?this.height-h:0,w,h);r.setScissorTest(race.players>1);r.render(P.scene,P.cam);r.setScissorTest(false);r.setViewport(0,0,w,this.height);
    this.label(idx,c,q,cam);
    r.autoClear=true;V.prev.copy(vp);V.fresh=false;

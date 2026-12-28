@@ -93,3 +93,36 @@
  body[data-page=setup] .side .location{justify-content:flex-start;margin:0}body[data-page=setup] .side h2{margin:2px 0}body[data-page=setup] .side .line{display:none}
  body[data-page=setup] .pane .eyebrow{display:none}
 }
+
+/* ---- Version 6: teal and orange, page movement, landscape first, spectating ---- */
+:root{--red:#f4600c}
+#screen.fwd>*{animation:come .26s cubic-bezier(.2,.8,.3,1) backwards}#screen.rev>*{animation:back .26s cubic-bezier(.2,.8,.3,1) backwards}
+@keyframes come{from{opacity:0;transform:translateX(34px)}}@keyframes back{from{opacity:0;transform:translateX(-34px)}}
+#rotate{position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;text-align:center;background:radial-gradient(circle at 50% 38%,#0f4a56,#061418 72%);color:#fff}
+#rotate h2{font:italic 900 28px/1.1 Exo,Arial;text-transform:uppercase;margin:14px 0 0}#rotate p{margin:0 0 10px;color:#bfd6d9;max-width:19em;font-size:16px}
+#rotate button{min-height:52px;width:min(74vw,280px);border-radius:12px;font:700 17px Barlow,Arial}#rotate .yes{background:var(--red);color:#fff}#rotate .no{color:#cfe3e5;border:1px solid #ffffff3a}
+.phone3{position:relative;width:170px;height:170px;display:grid;place-items:center;color:#5fd0db}.phone3 svg{position:absolute;inset:0;animation:pulse 2.6s ease-in-out infinite}
+.phone3 i{width:62px;height:112px;border-radius:13px;border:5px solid #fff;background:linear-gradient(160deg,var(--red),#ffb066);position:relative;animation:tip 2.6s cubic-bezier(.6,0,.25,1) infinite;box-shadow:0 14px 34px #0008}
+.phone3 i:after{content:'';position:absolute;left:50%;bottom:5px;width:18px;height:3px;border-radius:2px;background:#fff;transform:translateX(-50%)}
+@keyframes tip{0%,18%{transform:rotate(0)}52%,86%{transform:rotate(-90deg)}100%{transform:rotate(0)}}@keyframes pulse{0%,18%{opacity:.25}50%{opacity:1}86%{opacity:.6}100%{opacity:.25}}
+#keepfull{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:70;background:#07161aee;color:#fff;border-radius:12px;padding:14px 22px 18px;display:grid;gap:3px;text-align:center;overflow:hidden;pointer-events:none;box-shadow:0 10px 40px #000a}
+#keepfull b{font:italic 800 18px Exo,Arial}#keepfull span{color:#bfd6d9}#keepfull i{position:absolute;left:0;bottom:0;height:4px;width:100%;background:var(--red);transform-origin:left;animation:drain 6.5s linear forwards}@keyframes drain{to{transform:scaleX(0)}}
+dialog.outside{max-width:min(92vw,30rem);background:#0a1c21;color:#fff;border:1px solid #ffffff2e;border-top:4px solid var(--red);border-radius:14px;padding:1.4rem 1.5rem;font:500 1rem/1.45 Barlow,Arial}dialog.outside::backdrop{background:#02080acc}
+.outside h2{margin:0 0 .4em;font:italic 900 1.5rem/1.1 Exo,Arial}.outside p{margin:0 0 1.1em;color:#cfdfe2}.outside div{display:flex;flex-wrap:wrap;gap:.6em}.outside div>*{flex:1 1 9em;min-height:48px;display:grid;place-items:center;border-radius:10px;border:1px solid #ffffff38;font-weight:700;color:#fff;text-decoration:none;padding:.4em .8em}.outside .yes{background:var(--red);border-color:transparent}
+#watch{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:12;display:flex;gap:8px;font:700 clamp(14px,1.1vw,18px) Barlow,Arial;color:#fff;max-width:96vw}
+#watch button{min-height:48px;min-width:48px;padding:0 1em;gap:.45em;background:#07161ae0;border:1px solid #ffffff30;border-radius:10px;white-space:nowrap}#watch button:active{background:var(--red)}
+#watch .who{display:flex;align-items:center;background:#07161ae0;border:1px solid #ffffff30;border-radius:10px}#watch .who button{border:0;background:none;padding:0 .7em}#watch .who span{min-width:8.5em;text-align:center;display:grid;line-height:1.15}#watch small{font-size:.72em;color:#a9c2c6}#watch b{font:italic 800 1.12em Exo,Arial;white-space:pre}
+body[data-page=watch] #tools,body[data-page=watch] .hud .gauge{display:none}
+.primary{box-shadow:0 6px 24px #f4600c40}
+/* Bigger thumbs zones: with automatic gas only brake and boost are left */
+#game.touchmode.autogas:not(.duo) .touch [data-hold=brake]{min-width:126px;min-height:104px;font-size:19px}
+#game.touchmode.autogas:not(.duo) .touch>div:last-child{grid-template-columns:auto}
+#game.touchmode.autogas:not(.duo) .touch [data-hold=boost]{min-height:56px;font-size:17px;background:#06363dcc}
+#game.touchmode:not(.duo) .touch [data-hold=left],#game.touchmode:not(.duo) .touch [data-hold=right]{min-width:104px;min-height:104px}
+#game.touchmode:not(.duo) .touch{pointer-events:none}#game.touchmode:not(.duo) .touch button{pointer-events:auto;position:relative}
+#game.touchmode:not(.duo) .touch button:before{content:'';position:absolute;inset:-7px}
+.steering-rail.tilting{opacity:.75}
+@media(orientation:landscape) and (max-width:760px){#game.touchmode:not(.duo) #tools{gap:4px}#game.touchmode:not(.duo) #tools button{width:36px}}
+@media(prefers-reduced-motion:reduce){#screen>*{animation:none!important}.phone3 i{animation:none;transform:rotate(-90deg)}.phone3 svg{animation:none}}
+@keyframes fade{from{opacity:0}}body[data-page=setup] #screen>*{animation-name:fade}
+#loading .location{white-space:nowrap;justify-content:center}

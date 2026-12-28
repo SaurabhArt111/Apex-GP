@@ -19,4 +19,4 @@ const style=['style.css','mobile.css','race.css','phone.css'].map(source).join('
 html=html.replace('</head>',()=>'<style>'+style+'</style>\n<script type="importmap">'+JSON.stringify({imports})+'</script></head>')
  .replace(/<script type="module" src="main.js">.*<\/script>/,'<script>globalThis.APEX_FILES='+JSON.stringify(Object.fromEntries(['car.bin','wheel.bin'].map(f=>[f,read('dist/'+f).toString('base64')])))+'</script><script type="module">import "apex/main.js";</script>')
  .replace('</html>',()=>'<!--\n'+notices+'\n-->\n</html>');
-write('Apex-GP-v5-Play.html',html);
+write('Apex-GP-v6.1-Play.html',html);

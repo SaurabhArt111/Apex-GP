@@ -15,7 +15,8 @@ for(let [w,h] of [[320,568],[390,844],[844,195],[1024,768]]){
   assert.equal(input.read(i).gas,i?0:1);
   assert.equal(input.read(i).brake,i?1:0);
  }
- input.move(0,w/4+2,h*.55);
+ // The centre has followed the thumb, so a small move back already straightens the wheel.
+ input.move(0,w*.49-input.contacts.get(0).range,h*.55);
  assert.equal(input.read(0).steer,0);
  assert.equal(input.read(1).steer,-1);
  input.end(0);input.end(1);

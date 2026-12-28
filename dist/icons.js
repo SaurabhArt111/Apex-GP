@@ -13,6 +13,7 @@ const paths={
  camera:'<path d="M3 7h5l2-3h4l2 3h5v13H3z"/><circle cx="12" cy="13" r="4"/>',
  pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
  play:'<path d="M6 4v16l13-8z" fill="currentColor"/>',
+ film:'<path d="M11 6v12l-8-6zM20 6v12l-8-6z" fill="currentColor"/>',
  reset:'<path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/>',
  mouse:'<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/>',
  flag:'<path d="M4 21V4c5-5 10 4 16 0v10c-6 4-11-5-16 0"/>',

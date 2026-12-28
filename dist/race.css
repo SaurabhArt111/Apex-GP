@@ -9,22 +9,22 @@
 #replay button,#replay input{pointer-events:auto;touch-action:none}
 .filmhead,.filmdeck{position:absolute;left:var(--margin);right:var(--margin)}
 .filmhead{display:flex;top:max(var(--st),3.5vh,12px);align-items:center;gap:1.4em}
-.filmhead b{background:#f31c32;transform:skew(-8deg);padding:.7em 1em;font:italic 900 1em Exo;text-transform:uppercase}
+.filmhead b{background:#f05a08;transform:skew(-8deg);padding:.7em 1em;font:italic 900 1em Exo;text-transform:uppercase}
 .filmhead span{font:italic 800 1.05em Exo;text-shadow:0 2px 4px black}
 .filmhead button{margin-left:auto}
 #replay button{background:#0a101bee;border:1px solid #ffffff42;border-radius:5px;min-height:42px;min-width:5em;padding:.42em 1em;font:700 .94em Barlow,Arial;color:white}
 #replay button:disabled{opacity:.5}
-#replay button:enabled:is(:hover,:focus-visible,:active){background:#df1528}
+#replay button:enabled:is(:hover,:focus-visible,:active){background:#c94400}
 .filmdeck{bottom:max(var(--sb),3vh,10px);margin:auto;max-width:900px}
 .filmdata,.filmkeys{display:flex;gap:.55em;align-items:center}
 .filmdata{justify-content:space-between;gap:1.25em;text-shadow:0 2px 4px #030610}
 .filmdata strong{font:italic 900 1.2em Exo;white-space:pre;max-width:52%;text-overflow:ellipsis;overflow:hidden;border-left:4px solid;padding-left:.65em;text-transform:uppercase}
 .filmdata span{margin-right:auto}.filmdata time{color:#e1e5ed}
-.filmdeck input{margin:0;display:block;width:100%;height:36px;appearance:none;-webkit-appearance:none;background:linear-gradient(90deg,#ff263a var(--done),#ffffff55 var(--done)) center / 100% 4px no-repeat;cursor:pointer;user-select:none}
+.filmdeck input{margin:0;display:block;width:100%;height:36px;appearance:none;-webkit-appearance:none;background:linear-gradient(90deg,#f4600c var(--done),#ffffff55 var(--done)) center / 100% 4px no-repeat;cursor:pointer;user-select:none}
 .filmdeck input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0006}
 .filmdeck input::-moz-range-thumb{background:#fff;width:16px;height:16px;border:0;border-radius:50%}
 .filmkeys{justify-content:center}
-#replay .filmkeys button:first-child{background:#f32634}
+#replay .filmkeys button:first-child{background:#f05a08}
 #replay .filmkeys button:nth-child(3){min-width:7.6em}
 @media(max-width:560px){
  .filmhead span{display:none}

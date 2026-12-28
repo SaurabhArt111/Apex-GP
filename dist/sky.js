@@ -1,5 +1,6 @@
 // The sky of each circuit is painted once into a panorama. It lights the scene, fills reflections and is drawn as the backdrop.
 import * as T from './lib/three.js';
+import {plain} from './fx.js';
 
 const sun=(x,z,deg)=>{const l=Math.hypot(x,z),e=deg*Math.PI/180;return new T.Vector3(x/l*Math.cos(e),Math.sin(e),z/l*Math.cos(e))};
 const day={dir:sun(-.55,-.8,37),sun:'#fff3df',power:5.4,ambient:.95,fog:'#b9cfe0',density:.0013,zenith:'#1f5fae',mid:'#79aede',low:'#d6e6f2',photo:1,cold:1,cut:.7,cloud:.75,exposure:1.22,stars:0};
@@ -63,7 +64,7 @@ export class Sky{
   if(hdr){const pm=new T.PMREMGenerator(renderer);this.env=pm.fromEquirectangular(this.rt.texture);pm.dispose()}
   this.mesh=new T.Mesh(new T.SphereGeometry(900,32,20),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{uMap:{value:this.rt.texture},uSun:{value:s.dir},uCol:{value:new T.Color(s.stars?'#000':s.sun)}},
    vertexShader:'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.9999999;}',
-   fragmentShader:'varying vec3 vD;uniform sampler2D uMap;uniform vec3 uSun,uCol;'+DIR+'void main(){vec3 d=normalize(vD);vec3 c=textureLod(uMap,toMap(d),0.).rgb;float n=dot(d,uSun);c+=uCol*18.*smoothstep(.99984,.99994,n);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'}));
+   fragmentShader:plain('varying vec3 vD;uniform sampler2D uMap;uniform vec3 uSun,uCol;'+DIR+'void main(){vec3 d=normalize(vD);vec3 c=textureLod(uMap,toMap(d),0.).rgb;float n=dot(d,uSun);c+=uCol*18.*smoothstep(.99984,.99994,n);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}')}));
   this.mesh.renderOrder=-5;this.mesh.frustumCulled=false;
  }
  dispose(){this.rt.dispose();this.env?.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose()}

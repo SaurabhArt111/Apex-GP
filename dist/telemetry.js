@@ -76,10 +76,11 @@ export class HUD {
    const r=this.r;if(view?.tags)this.names(view.tags);
    if(now-this.time<32&&!force)return;
    this.time=now;const slow=force||now-this.slow>220;if(slow)this.slow=now;
-   r.humans.forEach((c,i)=>{
+   r.humans.forEach((own,i)=>{
+     const c=!i&&r.watch||own,away=c!==own;
      const h=this.items[i],tr=r.track,lap=Math.min(r.laps,c.lap+1),best=c.best;
      const set=(el,s)=>{if(el._data!==s){el._data=s;el.innerHTML=s}};
-     const cur=c.finish?c.last:Math.max(0,r.t-c.lapStart);this.timing(h,c,cur);
+     const cur=c.finish?c.last:Math.max(0,r.t-c.lapStart);if(!away)this.timing(h,c,cur);
      h.box.classList.toggle('hit',c.flash>0);
      if(!i)h.box.closest('#game')?.classList.toggle('cockpit',c.cam===1&&!c.back&&!!view?.hdr);
      proximity(r,c).forEach((level,j)=>{
@@ -121,7 +122,7 @@ export class HUD {
        h.start.classList.toggle('go',r.count<=0);
        set(h.start,r.count>0?Array.from({length:5},(_,j)=>'<i class="'+(j<Math.floor((3.5-r.count)*1.9)?'lit':'')+'"></i>').join(''):'Go!');
      }
-     const msg=c.finish?(r.trial?'Finished':'Finished P'+c.rank):c.promptTime>0?c.prompt:Math.abs(c.d)>9.35?'Off track':h.stuck>45?(elTouch(h.box)?'Stuck? Tap reset':'Stuck? Press '+(i?'O':'R')):r.t>1&&r.t<5&&c.v<3?(elTouch(h.box)?'Hold GAS':('Accelerate · '+(i?'↑':'W'))):c.split&&r.t-c.split<3?'Lap '+c.lap+' · '+fmt(c.last)+(c.last<=c.best&&c.lap>1?' · Best':''):r.cfg.manual&&rev>.98&&c.gear<8?'Shift up':c.boost?'ERS active':c.draft?'Slipstream':'';
+     const msg=away?(c.finish?c.name+' finished P'+c.rank:''):c.finish?(r.trial?'Finished':'Finished P'+c.rank):c.promptTime>0?c.prompt:Math.abs(c.d)>9.35?'Off track':h.stuck>45?(elTouch(h.box)?'Stuck? Tap reset':'Stuck? Press '+(i?'O':'R')):r.t>1&&r.t<5&&c.v<3?(elTouch(h.box)?'Hold GAS':('Accelerate · '+(i?'↑':'W'))):c.split&&r.t-c.split<3?'Lap '+c.lap+' · '+fmt(c.last)+(c.last<=c.best&&c.lap>1?' · Best':''):r.cfg.manual&&rev>.98&&c.gear<8?'Shift up':c.boost?'ERS active':c.draft?'Slipstream':'';
      h.message.hidden=!msg||r.t<1;if(h.message.textContent!==msg)h.message.textContent=msg;
      h.message.classList.toggle('flag',!!c.finish);
    });

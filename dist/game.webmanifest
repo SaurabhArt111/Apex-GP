@@ -31,7 +31,7 @@
   "id": "./",
   "description": "Open-wheel 3D racing with split screen",
   "lang": "en",
-  "orientation": "any",
+  "orientation":"landscape",
   "categories": [
     "games"
   ]

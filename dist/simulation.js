@@ -178,6 +178,8 @@ export class Race{
      const lat=clamp(force*feed+input,-grip,grip);
      let accel=(lat-force);
      if(assist===2)accel-=c.d*.9;
+     // Thumbs are less exact than a wheel: near the edge of the road the car leans back towards it.
+     if(drive.touch&&assist)accel-=Math.sign(c.d)*Math.max(0,Math.abs(c.d)-5.6)*assist*2.6;
      c.yaw+=clamp(accel,-58,58)/Math.max(12,c.v)*dt;
      c.yaw*=Math.exp(-dt*(2.15+assist*.65));
      c.yaw=clamp(c.yaw,-.53,.53);
@@ -207,8 +209,9 @@ export class Race{
    c.scrape=0;
    if(Math.abs(c.d)>13.55){
     const q=Math.sign(c.d),into=Math.max(0,q*Math.sin(c.yaw)*c.v);
-    c.d=q*13.55;c.yaw=-q*Math.min(.12,.02+Math.abs(c.yaw)*.3);
-    c.v=Math.max(0,c.v-into*1.1-dt*9);c.scrape=1;
+    c.d=q*13.55;c.yaw=-q*Math.min(.045,.012+Math.abs(c.yaw)*.12);
+    // Slide along the wall and lose speed, without being thrown back across the road.
+    c.v=Math.max(0,c.v-into*.8-dt*9);c.scrape=1;
     if(into>2.5&&c.hit<=0){c.flash=.22;c.hit=.55;c.knock=Math.min(1,into/16)}
    }
    // Exact crossing times within a physics step, independent of HUD refresh.
@@ -276,22 +279,22 @@ export class Race{
     // Another player's car is only ever moved by its owner; each side takes its own half of the push.
     const am=mine(a),bm=mine(b),knock=(c,x)=>{if(c.hit<=0){c.hit=.4;c.flash=x>.25?.16:0;c.knock=x}};
     if(px*.42<py){
-      const f=ds>0?b:a,r=ds>0?a:b,closing=r.v-f.v,push=px*Math.min(1,dt*9)*.5;
+      const f=ds>0?b:a,r=ds>0?a:b,closing=r.v-f.v,push=px*Math.min(1,dt*6)*.5;
       if(mine(f))f.s+=push;
       if(mine(r))r.s-=push;
       if(closing>0){
-        const share=closing*.55;
-        if(mine(r))r.v=Math.max(0,r.v-share);
-        if(mine(f))f.v=Math.min(99,f.v+share);
+        // A crash costs the car behind its speed. The car in front only gets a small nudge, it is never launched.
+        if(mine(r))r.v=Math.max(0,r.v-closing*.5);
+        if(mine(f))f.v=Math.min(99,f.v+Math.min(closing*.06,.35));
         if(closing>2.5){if(mine(r))knock(r,Math.min(1,closing/18));if(mine(f))knock(f,Math.min(1,closing/22))}
       }
     }else{
-      const q=Math.sign(dd||1),push=py*Math.min(1,dt*11)*.5,va=Math.sin(a.yaw)*a.v,vb=Math.sin(b.yaw)*b.v,closing=q*(va-vb);
+      const q=Math.sign(dd||1),push=py*Math.min(1,dt*7)*.5,va=Math.sin(a.yaw)*a.v,vb=Math.sin(b.yaw)*b.v,closing=q*(va-vb);
       if(am)a.d=clamp(a.d-q*push,-13.55,13.55);
       if(bm)b.d=clamp(b.d+q*push,-13.55,13.55);
       if(closing>0){
-        if(am){a.yaw-=q*closing*.55/Math.max(12,a.v);a.v=Math.max(0,a.v-closing*.12)}
-        if(bm){b.yaw+=q*closing*.55/Math.max(12,b.v);b.v=Math.max(0,b.v-closing*.12)}
+        if(am){a.yaw-=q*closing*.4/Math.max(16,a.v);a.v=Math.max(0,a.v-closing*.06)}
+        if(bm){b.yaw+=q*closing*.4/Math.max(16,b.v);b.v=Math.max(0,b.v-closing*.06)}
         if(closing>1.5){if(am)knock(a,Math.min(1,closing/12));if(bm)knock(b,Math.min(1,closing/12))}
       }
     }

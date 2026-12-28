@@ -301,6 +301,20 @@ export function buildCircuit(track,light=false){
   wall(solid,a,b,17.6,7.1,7.9,'#ecece8');span(solid,a,b,17.6,27,7.9,7.9,'#8f9294');span(solid,a,b,17.6,18.6,7.1,7.1,'#c4c5c4');wall(solid,a,b,27,-3,7.9,'#b7b8b6');
  }
  for(const s of [-46*ds,56*ds]){if(!room(s,1))continue;solid.at=Math.floor((s/ds+N)%N/CH);solid.quad(p(s,18,-2),p(s,27,-2),p(s,27,7.9),p(s,18,7.9),'#c4c5c4')}
+ // --- Feather flags on the way to the first corner, and by the stands
+ for(const [from,to,q] of [[58,92,1],[Math.round(N*.27)-10,Math.round(N*.27)-2,1],[Math.round(N*.58)-10,Math.round(N*.58)-2,-1]])for(let i=from;i<to;i+=4){
+  const s=i*ds;if(!room(s,q))continue;for(const o of everything)o.at=Math.floor(((i%N)+N)%N/CH);const f=sample(s),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx},c=['#f26a16','#0f7f8c','#f2efe6'][(i>>2)%3];
+  solid.box(p(s,q*17.2,0),ax,0,az,.07,4.7,.07,'#d5d9dc');let w0=.2;
+  for(let j=0;j<7;j++){const w1=[.75,.98,1.06,1.06,1.02,.82,.12][j],h=1.1+j*.52,sway=k=>.06*Math.sin(i+k*.9);solid.quad(p(s+sway(j),q*17.24,h),p(s+sway(j)*2,q*(17.24+w0),h),p(s+sway(j+1)*2,q*(17.24+w1),h+.52),p(s+sway(j+1),q*17.24,h+.52),j===3?'#ffffff':c);w0=w1}
+ }
+ // --- Hot-air balloons, far off, only by day
+ if(!K.night){
+  const prof=[[.02,0],[.16,.02],[.2,.12],[.62,.55],[.9,1],[1,1.38],[.93,1.76],[.7,2.06],[.36,2.24],[.001,2.3]].map(v=>new T.Vector2(...v)),g=new T.LatheGeometry(prof,24),n=g.attributes.position.count,col=[],inks=['#f26a16','#f3ead8','#0f7f8c'].map(x=>new T.Color(x));
+  for(let i=0;i<n;i++){const k=inks[Math.floor(i/prof.length/2)%3];col.push(k.r,k.g,k.b)}g.setAttribute('color',new T.Float32BufferAttribute(col,3));
+  const im=new T.InstancedMesh(g,std({vertexColors:true,roughness:.7}),4),o=new T.Object3D(),mid=[(land.box.x0+land.box.x1)/2,(land.box.z0+land.box.z1)/2],f0=at(0),dir=Math.atan2(f0.tz,f0.tx);
+  for(let i=0;i<4;i++){const a=dir+[-.32,.42,1.9,3.6][i],r=[430,560,520,480][i];o.position.set(at(0).x+Math.cos(a)*r,75+i*24,at(0).z+Math.sin(a)*r);o.scale.setScalar(12+i%2*4);o.rotation.y=i;o.updateMatrix();im.setMatrixAt(i,o.matrix)}
+  im.frustumCulled=false;detail.add(im);
+ }
  // --- Brake markers and tyre walls at the corners
  for(let j=1;j<=3;j++){
   const mk=new Batch(std({roughness:.5,map:texture(256,256,(c,w,h)=>{c.fillStyle='#f4f4ef';c.fillRect(0,0,w,h);c.fillStyle='#15181d';c.font='900 130px Barlow,Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(j*50,w/2,h/2+8)},false)}),{cast:true});

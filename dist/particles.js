@@ -87,3 +87,18 @@ export class Ripples{
  }
  dispose(){this.rt.forEach(t=>t.dispose());this.mat.dispose();this.quad.geometry.dispose()}
 }
+
+// Flame from the exhaust: three crossed sheets of moving noise, for ERS and for the bang on a downshift.
+export class Flame{
+ constructor(){
+  const g=new T.BufferGeometry(),p=[],u=[];for(let k=0;k<3;k++){const a=k*Math.PI/3,x=Math.cos(a)*.17,y=Math.sin(a)*.17;for(const [i,j] of [[-1,0],[1,0],[1,1],[-1,0],[1,1],[-1,1]]){p.push(x*i,y*i,j*1.15);u.push(i*.5+.5,j)}}
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(u,2));
+  this.power={value:0};this.kind={value:0};
+  this.mesh=new T.Mesh(g,new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneFactor,blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,uniforms:{uNoise:U.uNoise,uTime:U.uTime,uPower:this.power,uKind:this.kind},
+   vertexShader:'varying vec2 vU;uniform float uPower;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position.xy,position.z*(.35+.65*uPower),1.);}',
+   fragmentShader:`varying vec2 vU;uniform sampler2D uNoise;uniform float uTime,uPower,uKind;void main(){float x=abs(vU.x-.5)*2.,n=texture2D(uNoise,vec2(vU.x*.35,vU.y*.4-uTime*1.9)).r;
+    float w=mix(.5,1.,sin(min(1.,vU.y*2.2)*1.57))*(1.-vU.y*.65),a=smoothstep(w,w*.15,x+(n-.5)*.75*vU.y)*(1.-smoothstep(.45,1.,vU.y+(n-.5)*.7))*uPower;
+    vec3 hot=mix(vec3(5.,2.1,.45),vec3(2.4,.55,.08),smoothstep(.1,.8,vU.y)),cold=mix(vec3(2.4,2.9,5.),vec3(3.4,1.1,.2),smoothstep(.06,.45,vU.y));gl_FragColor=vec4(mix(hot,cold,uKind)*a,0.);\n#include <colorspace_fragment>\n}`}));
+  this.mesh.frustumCulled=false;this.mesh.renderOrder=4;this.mesh.layers.set(1);this.mesh.visible=false;
+ }
+}

@@ -26,13 +26,13 @@ export class Post{
     vec2 uv=vUv;float z0=texture2D(tDepth,uv).r;vec3 w0=place(uv,z0);float far0=length(w0-uCam);
     vec2 bend=vec2(0.);
     for(int i=0;i<6;i++){vec4 h=uHaze[i];if(h.z<=0.)continue;vec2 q=(uv-h.xy)*vec2(uAspect,1.)/h.z;q.y=q.y>0.?q.y*.5:q.y*1.5;float m=exp(-dot(q,q)*2.6)*smoothstep(-.6,1.2,far0-h.w);
-     vec2 n=texture2D(uNoise,uv*vec2(uAspect,1.)*(1.15/h.z)*.22-vec2(0.,uTime*.35)).rg-.5;bend+=n*m*h.z*.045;}
+     vec2 n=texture2D(uNoise,uv*vec2(uAspect,1.)*(1.15/h.z)*.22-vec2(0.,uTime*.35)).rg-.5;bend+=n*m*h.z*.075;}
     float graze=smoothstep(60.,240.,far0)*(1.-smoothstep(.0,3.6,abs(w0.y-uGround)))*step(z0,.99999);
-    bend+=(texture2D(uNoise,vec2(uv.x*5.,uv.y*12.-uTime*.19)).rg-.5)*vec2(.002,.0045)*graze*uHot;
+    bend+=(texture2D(uNoise,vec2(uv.x*5.,uv.y*12.-uTime*.19)).rg-.5)*vec2(.003,.0068)*graze*uHot;
     // Race cars and decals write zero alpha. Protect both ends of
     // the refraction sample so the wing cannot wobble or bleed out.
     vec2 shift=bend*uMotion*smoothstep(.78,1.,texture2D(tScene,uv).a);
-    shift*=min(1.,.0015/max(length(shift*vec2(uAspect,1.)),.000001));
+    shift*=min(1.,.0034/max(length(shift*vec2(uAspect,1.)),.000001));
     vec2 bent=clamp(uv+shift,uPx*.5,1.-uPx*.5);
     uv=mix(uv,bent,smoothstep(.78,1.,texture2D(tScene,bent).a));
     float z=texture2D(tDepth,uv).r;vec4 base=texture2D(tScene,uv);vec3 w=place(uv,z);vec4 pv=uPrev*vec4(w,1.);vec2 vel=pv.w>0.?(uv-(pv.xy/pv.w*.5+.5))*uBlur*base.a*(z>.99999?.25:1.):vec2(0.);

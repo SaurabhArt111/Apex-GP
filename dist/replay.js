@@ -1,7 +1,7 @@
 // A bounded circular buffer, sampled from simulation time, independently of display fps.
 import {clamp,mix,mod,colours} from './simulation.js';
 const fields=['s','d','v','yaw','steer','gas','brake','energy','slip','flash','gear','boost','jump','rank','soft','scrape'];
-const freq=20, capacity=30*freq+1;
+const freq=20, capacity=90*freq+1;
 export class ReplayTape{
  constructor(race){
   this.stride=race.cars.length*fields.length;
@@ -47,7 +47,7 @@ const cams=['Chase','Cockpit','Nose','Flyby','Aerial'];
 export class ReplayPlayer{
  constructor(tape,race,renderer,exit){
   this.tape=tape;this.race=race;this.copy=tape.create(race);this.renderer=renderer;this.exit=exit;
-  this.id=0;this.mode=renderer.fallback||!race.cfg.motion?0:3;this.speed=1;this.play=true;this.time=Math.max(0,tape.length-12);
+  this.id=Math.max(0,race.cars.indexOf(race.watch||race.humans[0]));this.mode=renderer.fallback||!race.cfg.motion?0:3;this.speed=1;this.play=true;this.time=Math.max(0,tape.length-12);
   this.rate=[1,.5,.25,2];this.rates=0;this.dirty=true;
   const el=this.el=document.createElement('section');el.id='replay';
   el.innerHTML='<div class="filmhead"><b>Instant replay</b><span></span><button data-r="exit">Exit</button></div>'+

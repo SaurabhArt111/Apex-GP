@@ -16,19 +16,19 @@ assert.deepEqual(proximity(r,a),[0,2]);assert.deepEqual(proximity(r,b),[2,0]);
 b.away=true;assert.deepEqual(proximity(r,a),[0,0]);b.away=false;
 b.s=-6;b.v=40;assert.deepEqual(proximity(r,a),[0,1]);
 const tape=new ReplayTape(r);
-for(let i=0;i<=700;i++){
+for(let i=0;i<=2100;i++){
  r.t=i*.05;b.s=i*.75;b.v=15;tape.capture(r);
 }
-assert.equal(tape.length,30);assert.equal(tape.first,5);
+assert.equal(tape.length,90);assert.equal(tape.first,15);
 let copy=tape.create(r);
-assert.equal(tape.sample(copy,0,1,0).s,75);
-assert.equal(tape.sample(copy,30,1,0).s,525);
-assert(Math.abs(tape.sample(copy,1.025,1,0).s-90.375)<.001);
-assert.equal(b.s,525);
+assert.equal(tape.sample(copy,0,1,0).s,225);
+assert.equal(tape.sample(copy,90,1,0).s,1575);
+assert(Math.abs(tape.sample(copy,1.025,1,0).s-240.375)<.001);
+assert.equal(b.s,1575);
 b.jump=1;b.s=520;r.t+=.05;tape.capture(r);
-assert.equal(tape.sample(copy,29.99,1,0).s,525);
-assert.equal(tape.sample(copy,30,1,0).s,520);
-console.log('30 second replay, interpolation, reset, live isolation and proximity alerts passed');
+assert.equal(tape.sample(copy,89.99,1,0).s,1575);
+assert.equal(tape.sample(copy,90,1,0).s,520);
+console.log('90 second replay, interpolation, reset, live isolation and proximity alerts passed');
 for(const track of tracks){
  const race=new Race({...config,mode:1,track:track.id},names);race.count=0;
  const car=race.cars[0];

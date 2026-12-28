@@ -6,15 +6,17 @@ export class TouchInput {
   start(pointer,driver,kind,x,y,w,h){
     if(!['held','steer','pedals'].includes(kind)&&!kind.startsWith('key:'))return false;
     if(!kind.startsWith('key:')&&[...this.contacts.values()].some(p=>p.driver===driver&&p.kind===kind))return false;
-    let range=kind==='steer'?clamp(w*.14,48,108):clamp(h*.21,34,88);
+    let range=kind==='steer'?clamp(w*.085,42,74):clamp(h*.17,34,70);
     this.contacts.set(pointer,{driver,kind,x,y,range,value:0});return true;
   }
   move(pointer,x,y){
     let p=this.contacts.get(pointer);
     if(!p||p.kind.startsWith('key:'))return;
     let distance=p.kind==='steer'?x-p.x:p.y-y;
-    const a=clamp((Math.abs(distance)-4)/(p.range-4),0,1);
-    p.value=Math.sign(distance)*a*(.55+.45*a);
+    // The centre follows a thumb that slides past the end, so steering back always answers at once.
+    if(p.kind==='steer'&&Math.abs(distance)>p.range){p.x=x-Math.sign(distance)*p.range;distance=x-p.x}
+    const a=clamp((Math.abs(distance)-3)/(p.range-3),0,1);
+    p.value=Math.sign(distance)*a*(.5+.5*a);
     return p;
   }
   end(pointer){const p=this.contacts.get(pointer);this.contacts.delete(pointer);return p}
@@ -32,6 +34,24 @@ export class TouchInput {
     if(result.boost)result.gas=1;
     if(result.brake)result.gas=0;
     return result;
+  }
+}
+export const isPhone=()=>matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<900;
+// Apps that open web pages inside themselves. Their full screen is often a black picture, and many switch 3D off.
+export const inApp=(ua=navigator.userAgent)=>/; wv\)|FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger/i.test(ua);
+// Steering by tilting the phone. Works in both landscape directions and upright.
+export class Tilt{
+  constructor(){this.value=0;this.seen=false;this.on=false}
+  async start(){
+    if(this.on)return true;
+    try{if(typeof DeviceOrientationEvent==='undefined')return false;
+      if(DeviceOrientationEvent.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')return false}catch{return false}
+    addEventListener('deviceorientation',e=>{
+      if(e.beta===null||e.beta===undefined)return;this.seen=true;
+      const a=(screen.orientation?.angle??window.orientation??0)%360,deg=a===90?e.beta:a===270||a===-90?-e.beta:e.gamma,k=Math.max(0,Math.abs(deg)-2)/22;
+      const v=Math.sign(deg)*Math.min(1,k)*(.6+.4*Math.min(1,k));this.value+=(v-this.value)*.4;
+    });
+    return this.on=true;
   }
 }
 export const isTouchScreen=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
@@ -57,7 +77,7 @@ export async function toggleNative(doc){
     return 'entered';
   }catch{return 'unsupported'}
 }
-export function installDisplay(onPause,toast){
+export function installDisplay(onPause,toast,outside=()=>{}){
   const d=document,root=d.documentElement;
   const app=()=>!!navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   const apple=/iPad|iPhone|iPod/i.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
@@ -85,10 +105,29 @@ export function installDisplay(onPause,toast){
   };
   for(let e of ['fullscreenchange','webkitfullscreenchange'])d.addEventListener(e,sync);
   for(let e of ['fullscreenerror','webkitfullscreenerror'])d.addEventListener(e,fallback);
+  // Some viewers show only black in full screen. The first time, leave it again unless the player can see it and taps.
+  const seen=v=>{try{if(v===undefined)return localStorage.getItem('apexFull');localStorage.setItem('apexFull',v)}catch{}return null};
+  let guard=null;
+  const keep=()=>{
+    if(!isTouchScreen()||seen()==='ok'||guard)return;
+    const bar=d.createElement('div');bar.id='keepfull';bar.innerHTML='<b>Full screen is on</b><span>Tap anywhere to keep it</span><i></i>';d.body.append(bar);
+    const stop=ok=>{clearTimeout(guard);guard=null;bar.remove();removeEventListener('pointerdown',yes,true);if(ok)seen('ok');else{seen('no');if(nativeActive(d))toggleNative(d);toast('Full screen switched off again')}};
+    const yes=()=>stop(true);guard=setTimeout(()=>stop(false),6500);setTimeout(()=>guard&&addEventListener('pointerdown',yes,true),350);
+  };
   async function toggle(){
+    if(inApp()){outside('full');return}
     const state=await toggleNative(d);
+    if(state==='entered')keep();
     if(state==='unsupported')fallback();
     sync();
+  }
+  // Landscape by default on phones. Browsers only allow turning the picture while in full screen.
+  async function landscape(){
+    if(!isPhone()||inApp())return false;
+    try{
+      if(!nativeActive(d)&&!app()){if(seen()==='no'||await toggleNative(d)!=='entered')return false;keep()}
+      sync();await screen.orientation.lock('landscape');return true;
+    }catch{return false}
   }
   const resize=()=>{
     const vv=window.visualViewport;
@@ -98,6 +137,6 @@ export function installDisplay(onPause,toast){
   window.visualViewport?.addEventListener('resize',resize);
   window.addEventListener('resize',resize);
   resize();
-  return {toggle,sync,dialog};
+  return {toggle,sync,dialog,landscape,canTurn:()=>!inApp()&&seen()!=='no'&&!!screen.orientation?.lock&&(d.fullscreenEnabled||app())};
 }
 

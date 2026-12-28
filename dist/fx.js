@@ -17,7 +17,7 @@ export const EFFECTS=[
 export const on=Object.fromEntries(EFFECTS.map(([k])=>[k,{value:1}]));
 // What the graphics level allows, on top of the player's own switches.
 export const LEVELS=[
- {scale:.8,samples:2,shadow:1024,faces:0,off:['parallax','rays','blur','haze'],far:260},
+ {scale:.8,samples:2,shadow:1024,faces:0,off:['parallax','rays','blur'],far:260},
  {scale:1,samples:4,shadow:1536,faces:1,off:[],far:520},
  {scale:1,samples:4,shadow:2048,faces:2,off:[],far:650}
 ];
@@ -57,8 +57,12 @@ C.common+='\nfloat gSun=1.0;\n';
  #else
  `+src.slice(a,b)+'\n #endif\n'+src.slice(b);
 }
+// WebGL 1 has no textureLod or textureGrad: use the plain look-ups there.
+export const OLD={on:false};
+export const plain=src=>OLD.on?src.replace(/textureLod\(uLive,([^;]*?),[\d.]+\)\.rgb/g,'textureCube(uLive,$1).rgb').replace(/textureLod\(uMap,(.*?),0\.\)/g,'texture2D(uMap,$1)').replace(/textureGrad\((\w+),(\w+),gx,gy\)/g,'texture2D($1,$2)'):src;
 export function patch(material,key,fn){
- material.onBeforeCompile=s=>{Object.assign(s.uniforms,{uTime:U.uTime,uLive:U.uLive,uLivePos:U.uLivePos,uSunDir:U.uSunDir,uNoise:U.uNoise,uKeep:U.uKeep});fn(s);if(s.fragmentShader.includes('uKeep'))s.fragmentShader='uniform float uKeep;\n'+s.fragmentShader};
+ if(OLD.on)material.extensions={derivatives:true};
+ material.onBeforeCompile=s=>{Object.assign(s.uniforms,{uTime:U.uTime,uLive:U.uLive,uLivePos:U.uLivePos,uSunDir:U.uSunDir,uNoise:U.uNoise,uKeep:U.uKeep});fn(s);if(s.fragmentShader.includes('uKeep'))s.fragmentShader='uniform float uKeep;\n'+s.fragmentShader;s.fragmentShader=plain(s.fragmentShader)};
  material.customProgramCacheKey=()=>key;return material;
 }
 const put=(s,part,at,code,before=false)=>{const tag='#include <'+at+'>';if(!s[part].includes(tag))throw new Error('shader part '+at);s[part]=s[part].replace(tag,before?code+'\n'+tag:tag+'\n'+code)};
@@ -192,6 +196,9 @@ export function roadMaterial(track){
    tone*=1.-.3*smoothstep(.58,.76,drag2)*smoothstep(7.,5.,abs(lane));
    float seam=band(abs(lane-.03),0.,.018)+band(abs(fract(along/61.)-.5)*61.,0.,.03);
    tone*=1.-.35*saturate(seam)*(1.-smoothstep(20.,60.,dist));
+   // Old tar lines and hairline cracks, in patches, so the surface looks used.
+   float crack=abs(texture2D(uNoise,vec2(lane*.7,along)*.057+.31).g-.5)+abs(texture2D(uNoise,vec2(lane,along)*.6).r-.5)*.03;
+   tone*=1.-.62*(1.-smoothstep(.004,.013,crack))*smoothstep(.52,.64,big.g)*(1.-smoothstep(35.,90.,dist));
    vec3 road=vec3(tone)*vec3(1.,1.005,1.03);
    // Painted markings live in this shader, so they can never fight the asphalt for the same depth.
    float wear=.72+.28*st.r-.35*smoothstep(.55,.8,drag1)*step(abs(lane),7.);
