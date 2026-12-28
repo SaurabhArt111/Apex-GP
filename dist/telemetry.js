@@ -2,6 +2,19 @@ import {colours,fmt,clamp,mod,mix,rpm,corners} from './simulation.js';
 const esc=n=>String(n).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const elTouch=box=>box.closest('#game')?.classList.contains('touchmode');
 const gapText=s=>(s<0?'−':'+')+Math.abs(s).toFixed(s>99||s<-99?0:1);
+// Amber for an approaching car, red when another driver has overlap.
+export function proximity(r,c){
+ const levels=[0,0];
+ if(!r.cfg.radar||r.count>0||c.finish||c.soft>0||c.back)return levels;
+ for(const other of r.cars){
+  if(other===c||other.gone||other.away||other.soft>0)continue;
+  const gap=r.delta(other.s-c.s),side=other.d-c.d;
+  if(Math.abs(side)<.7||Math.abs(side)>6.5||gap>4.8||gap< -11)continue;
+  const level=Math.abs(gap)<4.9&&Math.abs(side)<4.4?2:gap>=-6||other.v>c.v+1?1:0;
+  levels[+(side>0)]=Math.max(levels[+(side>0)],level);
+ }
+ return levels;
+}
 export class HUD {
  constructor(el,race){
    this.r=race;this.time=this.slow=0;this.turns=corners(race.track);
@@ -9,10 +22,10 @@ export class HUD {
    this.items=race.humans.map((c,n)=>{
      const box=document.createElement('div');box.className='hud'+(race.duo?' split':'')+(n?' second':'');
      box.style.setProperty('--col',colours[c.color]);
-     box.innerHTML='<div class="tags"></div><div class="left"><div class="topbox"><span class="pos"></span><span class="lap"></span></div><div class="board"></div></div><div class="right"><div class="topbox"><label>Lap time</label><b class="timer"></b></div><div class="board best"></div><div class="sectors"><i></i><i></i><i></i></div></div><div class="mapbox"><canvas width="560" height="400"></canvas></div><div class="turn" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg><span><b></b><small></small></span></div><div class="gauge"><div class="rev">'+('<i></i>'.repeat(15))+'</div><div class="dials"><strong></strong><b></b><label>km/h</label></div><div class="pedals"><i class="gas"></i><i class="brk"></i></div><div class="energy"><span>ERS</span><div><i></i></div><span class="percent"></span></div></div><div class="start"></div><div class="message" hidden></div>';
+     box.innerHTML='<div class="tags"></div><i class="spot"></i><i class="spot r"></i><div class="left"><div class="topbox"><span class="pos"></span><span class="lap"></span></div><div class="board"></div></div><div class="right"><div class="topbox"><label>Lap time</label><b class="timer"></b></div><div class="board best"></div><div class="sectors"><i></i><i></i><i></i></div></div><div class="mapbox"><canvas width="560" height="400"></canvas></div><div class="turn" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg><span><b></b><small></small></span></div><div class="gauge"><div class="rev">'+('<i></i>'.repeat(15))+'</div><div class="dials"><strong></strong><b></b><label>km/h</label></div><div class="pedals"><i class="gas"></i><i class="brk"></i></div><div class="energy"><span>ERS</span><div><i></i></div><span class="percent"></span></div></div><div class="start"></div><div class="message" hidden></div>';
      el.append(box);
      const parts={box};for(let k of ['pos','lap','timer','board','best','gauge','start','message','percent','tags','turn','sectors'])parts[k]=box.querySelector('.'+k);
-     parts.revs=[...box.querySelectorAll('.rev i')];parts.gear=box.querySelector('.dials strong');parts.speed=box.querySelector('.dials b');parts.ers=box.querySelector('.energy i');parts.gas=box.querySelector('.gas');parts.brk=box.querySelector('.brk');
+     parts.spots=[...box.querySelectorAll('.spot')];parts.revs=[...box.querySelectorAll('.rev i')];parts.gear=box.querySelector('.dials strong');parts.speed=box.querySelector('.dials b');parts.ers=box.querySelector('.energy i');parts.gas=box.querySelector('.gas');parts.brk=box.querySelector('.brk');
      parts.map=box.querySelector('canvas').getContext('2d');parts.tag=new Map();
      // Sector and live-delta timing
      parts.trace=[];parts.bestTrace=null;parts.sector=[0,0,0];parts.bestSector=[1e9,1e9,1e9];parts.mark=0;parts.lapNo=0;
@@ -42,15 +55,16 @@ export class HUD {
   return canvas;
  }
  timing(h,c,t){
-  const r=this.r,L=r.track.L;if(r.count>0||c.finish)return;
+  const r=this.r,L=r.track.L;if(r.count>0)return;
   if(c.lap!==h.lapNo){ // a lap was completed
-   const whole=c.last;h.sector[2]=whole-h.sector[0]-h.sector[1];this.close(h,2);
+   const whole=c.last;h.sector[2]=c.times.at(-1)?.split[2]??(whole-h.sector[0]-h.sector[1]);this.close(h,2);
    if(whole<=c.best+1e-6&&h.trace.length>20)h.bestTrace=h.trace;
    h.trace=[];h.sector=[0,0,0];h.lapNo=c.lap;h.mark=0;h.wipe=r.t+4;
   }
+  if(c.finish){h.delta=null;return}
   const s=c.s-c.lap*L;if(s<0)return;
   const k=Math.floor(s/25);if(h.trace[k]===undefined)h.trace[k]=t;
-  const at=Math.floor(s/L*3);if(at>h.mark&&at<3){h.sector[h.mark]=t-(h.mark?h.sector[0]:0);this.close(h,h.mark);h.mark=at}
+  const at=Math.floor(s/L*3);if(at>h.mark&&at<3){h.sector[h.mark]=(c.splits[h.mark]??t)-(h.mark?h.sector[0]:0);this.close(h,h.mark);h.mark=at}
   const b=h.bestTrace?.[k];h.delta=b===undefined?null:h.trace[k]-b;
  }
  close(h,i){
@@ -67,6 +81,10 @@ export class HUD {
      const set=(el,s)=>{if(el._data!==s){el._data=s;el.innerHTML=s}};
      const cur=c.finish?c.last:Math.max(0,r.t-c.lapStart);this.timing(h,c,cur);
      h.box.classList.toggle('hit',c.flash>0);
+     proximity(r,c).forEach((level,j)=>{
+       const el=h.spots[j];
+       if(el.level!==level){el.level=level;el.classList.toggle('close',level===2);el.classList.toggle('warn',level===1)}
+     });
      set(h.pos,r.trial?'<label>Time trial</label>':'<label>'+(r.duo?'P'+(i+1)+' · ':'')+'Pos</label><b>'+c.rank+'</b><small> / '+r.total+'</small>');
      set(h.lap,'<label>Lap</label><b>'+lap+'</b><small> / '+r.laps+'</small>');
      h.timer.textContent=c.finish?fmt(c.last):fmt(Math.max(.00001,cur));

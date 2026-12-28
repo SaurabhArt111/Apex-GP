@@ -92,9 +92,10 @@ export class CanvasRenderer{
  }
  view(ctx,w,h,car){
   const r=this.race,tr=r.track,id=tr.id,back=car.back,sign=back?-1:1,chase=car.cam===0&&!back;
+  const motion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches?0:[0,.57,1][r.cfg.motion??1];
   const s=car.s,base=tr.sample(s),dist=chase?8.65:back?-2:car.cam===1?-.4:-2.6;
-  const focal=h*clamp(w/h*.14+.714,.76,1.13)*(car.boost?.93:1),height=chase?3.45:back?1.23:car.cam===1?1.12:.84;
-  const horizon=h*(chase?.386:.45)+(Math.abs(car.d)>7.8?Math.sin(r.t*73)*h*.003:0);
+  const focal=h*clamp(w/h*.14+.714,.76,1.13)*(car.boost?1-.05*motion:1),height=chase?3.45:back?1.23:car.cam===1?1.12:.84;
+  const horizon=h*(chase?.386:.45)+(Math.abs(car.d)>7.8?Math.sin(r.t*43)*h*.002*motion:0);
   ctx.fillStyle=['#e7c598','#98cae7','#df9288'][id];ctx.fillRect(0,0,w,h);
   let bgH=Math.max(h*.63,w*.36),bgW=Math.max(bgH*2.8,w+5);
   if(panorama.naturalWidth){
@@ -110,7 +111,7 @@ export class CanvasRenderer{
     let st=origin+sign*depth,p=tr.sample(st);
     const z=clamp(depth,1,450),a=focal/z;
     const dx=(p.x-base.x)*(-base.tz)+(p.z-base.z)*base.tx;
-    const x=w/2+((dx-car.d)*sign-(st-s)*sign*car.yaw*.45)*a;
+    const x=w/2+((dx-car.d)*sign-(st-s)*sign*car.yaw*(.3+.12*motion))*a;
     const y=horizon+(height+clamp(base.y+base.dy*(st-s)-p.y,-.037*z,.052*z))*a;
     return {x,y,a,z,st,p};
   };
@@ -238,7 +239,7 @@ export class CanvasRenderer{
     const size=Math.min(w*.48,h*.365);
     drawCar(ctx,car,w*.5,h*(w<h?.775:.895),size,true,false);
   }else if(!back&&car.cam===1)cockpit(ctx,car,w,h);
-  if(car.boost||car.v>75){
+  if(motion&&(car.boost||car.v>75)){
    ctx.strokeStyle='#fff3';ctx.lineWidth=1.5;
    for(let i=0;i<36;i++){
     let a=tau*noise(i+9),u=mod(noise(i)+r.t*1.9,1)*.25+.35;

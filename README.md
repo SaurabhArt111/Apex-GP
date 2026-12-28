@@ -1,4 +1,31 @@
-# Apex GP · Version 3
+# Apex GP · Version 4
+
+## Quick start
+
+Open `Apex-GP-v4-Play.html` in a recent desktop browser for solo play or local split screen. This file contains the entire offline game. Choose the Node launcher below for room play, web app installation, or editing. In a room, everyone should run the same version.
+
+## What's new
+
+- **Camera motion** is in Settings. Balanced is the default. Steady removes camera shake, roll, throttle zoom, heat distortion and motion blur. Dynamic adds more movement. The operating system's reduced motion preference takes priority.
+- **Heat haze** now affects distant tarmac and air behind other cars. The shader protects the cars, including the lettering on the rear wing. Settings → Visual effects still lets you switch off heat haze separately.
+- **Proximity alerts** appear as amber arrows near traffic and red arrows when cars overlap closely. Turn them off in Settings.
+- **Elite** is an optional AI difficulty above Expert. It works in local races and hosted rooms.
+- **Instant replay** is in the pause and results menus for Quick Race, Time Trial and local split screen. It stores up to 30 seconds in memory and opens on the last 12 seconds. Drag the timeline to seek. Playback is silent. Drivers can review a pass without altering the paused race. Online rooms keep running in real time, so replay is disabled there.
+- **Lap analysis** on the results screen shows the fastest lap's speed by distance, best individual sectors in purple, lap times and peak speed. The combined best sectors are the fastest theoretical lap for this session. Split screen shows both drivers.
+- **Online prediction** smooths small position corrections and estimates speed between irregular updates. Long network interruptions can still cause cars to jump.
+
+### Instant replay controls
+
+| Action | Keyboard | Standard gamepad |
+| --- | --- | --- |
+| Play or pause | Space | A |
+| Skip two seconds | Left or right arrow | D-pad left or right |
+| Change camera | C | Y |
+| Follow the next driver | D | X |
+| Change speed | S | RB |
+| Exit | Esc | B |
+
+Playback supports ¼×, ½×, 1× and 2× speed. WebGL 2 adds trackside Flyby and Aerial views to Chase, Cockpit and Nose.
 
 ## Run the game locally
 
@@ -37,6 +64,7 @@ All game files are editable directly in `dist/`. There is no compilation step or
 | File in dist/ | What to edit |
 | --- | --- |
 | index.html, style.css, mobile.css | Layout, typography, mobile controls and safe areas |
+| replay.js, race.css | Replay recording, playback, proximity and analysis styles |
 | main.js | Menus, input bindings, settings, local profiles and race loop |
 | simulation.js | Tracks, handling, AI drivers, scoring and lap timing |
 | formula.js | Procedural 3D car: body, wings, wheels, cockpit |
@@ -53,7 +81,7 @@ All game files are editable directly in `dist/`. There is no compilation step or
 
 ## Graphics
 
-Settings → Graphics picks Performance, Adaptive or High. Adaptive lowers resolution first, then effects, if the device cannot hold its frame rate. Settings → Visual effects switches each of the 11 effects on its own, also while a race is paused. The game needs WebGL 2; other devices get a simple drawn view.
+Settings → Graphics picks Performance, Adaptive or High. Adaptive lowers resolution first, then effects, if the device cannot hold its frame rate. Settings → Visual effects switches each of the 11 effects on its own, also while a race is paused. The full 3D renderer needs WebGL 2 with floating-point render targets. Other devices get a simpler canvas view.
 
 ## Install and offline play (2.1)
 
@@ -61,7 +89,7 @@ Host the `dist` folder over HTTPS. After one online visit the game works offline
 
 ## Test and host
 
-Run `npm test` from this folder to execute the race, scene and mobile checks. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
+Run `npm test` from this folder to execute the race, scene, mobile, replay, timing and online checks. The online suite runs a temporary loopback room using real sockets and timers. Run `node standalone.mjs` to regenerate the offline file after editing the game. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
 
 To host a copy, upload the contents of `dist/` to a static web host and keep all subfolders intact. Serve the game over HTTPS for mobile use. The launcher and tests stay on your computer.
 

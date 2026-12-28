@@ -7,7 +7,7 @@ import {clamp} from './simulation.js';
 export const MAX_PLAYERS=8,MAX_CARS=12;
 const int=(v,a,b,f)=>Number.isInteger(v)&&v>=a&&v<=b?v:f, pick=(v,list,f)=>list.includes(v)?v:f;
 export const cleanDriver=m=>({name:(String(m?.name||'').replace(/[\u0000-\u001f\u007f]/g,'').trim()||'Driver').slice(0,13),color:int(m?.color,0,7,0),num:int(m?.num,1,99,7)});
-export const cleanOptions=(m,o={track:0,laps:3,ai:5,skill:1,open:1})=>({track:int(m?.track,0,2,o.track),laps:pick(m?.laps,[1,2,3,5,10],o.laps),ai:pick(m?.ai,[0,3,5,7,9],o.ai),skill:int(m?.skill,0,2,o.skill),open:int(m?.open,0,1,o.open)});
+export const cleanOptions=(m,o={track:0,laps:3,ai:5,skill:1,open:1})=>({track:int(m?.track,0,2,o.track),laps:pick(m?.laps,[1,2,3,5,10],o.laps),ai:pick(m?.ai,[0,3,5,7,9],o.ai),skill:int(m?.skill,0,3,o.skill),open:int(m?.open,0,1,o.open)});
 // id, s, d, v, yaw, steer, gear, brake, boost, finish, lap, best, last, jump
 const FIELDS=14;
 export const cleanCars=(cars,mayDrive)=>!Array.isArray(cars)?[]:cars.slice(0,MAX_CARS+8).filter(c=>Array.isArray(c)&&c.length===FIELDS&&c.every((v,i)=>i===11&&v===null||Number.isFinite(v))
@@ -24,14 +24,20 @@ export function applyState(race,{rt,cars}){
   for(const [id,s,d,v,yaw,steer,gear,brake,boost,finish,lap,best,last,jump] of cars){
     const c=race.cars[id];if(!c||race.owned?.has(id))continue;
     if(c.seen!==undefined&&rt<=c.seen)continue;
-    const gap=c.seen===undefined?0:rt-c.seen,age=clamp(race.t-rt,0,.45);
-    c.accel=gap>.01&&gap<.5?clamp((v-c.lastV)/gap,-45,16):0;
+    const gap=c.seen===undefined?0:rt-c.seen,age=clamp(race.t-rt,-.08,1.25);
+    // Extrapolate across irregular frame delivery. A brief lift during an
+    // upshift should not leave a coasting car metres behind the next report.
+    const raw=gap>.009&&gap<1.6?(v-c.lastV)/gap:0;
+    const canPull=Math.max(0,13-.062*v-.0009*v*v+(boost?4.9:0));
+    c.accel=clamp(raw,brake>.1?-45:-15,canPull+2);
+    if(!brake&&v>3&&raw>=0&&c.accel>0)c.accel=.74*c.accel+.26*Math.min(c.accel*1.45,canPull);
     c.seen=rt;c.lastV=v;c.quiet=0;c.away=false;
-    const p=race.track.sample(s),now=s+(v*age+.5*c.accel*age*age)*Math.cos(yaw)/clamp(1-d*p.k,.78,1.23),side=clamp(d+Math.sin(yaw)*v*Math.min(age,.2),-13.55,13.55);
-    const ds=now-c.s,dd=side-c.d,far=Math.abs(ds)>18||Math.abs(dd)>9||jump!==(c.jump||0);
+    const duration=c.accel<0?Math.min(age,-v/c.accel):age;
+    const p=race.track.sample(s),now=s+(v*duration+.5*c.accel*duration*duration)*Math.cos(yaw)/clamp(1-d*p.k,.78,1.23),side=clamp(d+Math.sin(yaw)*v*Math.min(age,.2),-13.55,13.55);
+    const ds=now-c.s,dd=side-c.d,far=Math.abs(ds)>35||Math.abs(dd)>9||jump!==(c.jump||0);
     if(far){c.s=now;c.d=side;c.yaw=yaw;c.err={s:0,d:0,yaw:0};c.prev=null;if(jump!==(c.jump||0))c.soft=2}
     else c.err={s:ds,d:dd,yaw:yaw-c.yaw};
-    if(brake>.1||c.accel<0)c.accel=Math.min(c.accel,0);
+    if(brake>.1)c.accel=Math.min(c.accel,0);
     Object.assign(c,{v:clamp(v+c.accel*age,0,99),steer,gear,brake,boost:!!boost,finish,lap,best:best??Infinity,last,jump});
   }
 }

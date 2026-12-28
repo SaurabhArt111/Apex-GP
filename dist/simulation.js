@@ -89,9 +89,9 @@ export class Race{
      let human=i<this.players, ai=i-this.players, slot=human?grid+i:ai>=grid?ai+this.players:ai;
      const d=this.trial?0:slot%2?-3:3,s=this.trial?0:-slot*8-4;
      let car={id:i,human,s,d,v:0,yaw:0,steer:0,gear:1,energy:100,boost:false,brake:0,gas:0,slip:0,flash:0,hit:0,
-      rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera,
+      times:[],splits:[],topSpeed:0,speeds:[],rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera,
       name:human?drivers[i].name:aiNames[ai],color:human?drivers[i].color:mod(ai*3+2,8),num:human?drivers[i].num:[41,12,86,3,56,23,17,63,91,32,18][ai],
-      reflex:.13+.36*mod(slot*3.147,1),pace:(1-.013*slot)*[.76,.92,1.06][cfg.skill],lane:0,shift:0,back:false,prompt:'',promptTime:0};
+      reflex:.13+.36*mod(slot*3.147,1),pace:(1-(cfg.skill===3?.006:.013)*slot)*[.76,.92,1.06,1.37][cfg.skill],lane:0,shift:0,back:false,prompt:'',promptTime:0};
      this.cars.push(car);
    }
    this.humans=this.cars.slice(0,this.players);this.sort();
@@ -210,8 +210,26 @@ export class Race{
     c.v=Math.max(0,c.v-into*1.1-dt*9);c.scrape=1;
     if(into>2.5&&c.hit<=0){c.flash=.22;c.hit=.55;c.knock=Math.min(1,into/16)}
    }
+   // Exact crossing times within a physics step, independent of HUD refresh.
+   const timeAt=mark=>{
+     const start=c.prev?.s??c.s;
+     return this.t-dt*clamp((c.s-mark)/Math.max(.000001,c.s-start),0,1);
+   };
+   if(pilot){
+    c.topSpeed=Math.max(c.topSpeed,c.v*3.6);
+    const u=clamp(c.s/T.L-c.lap,0,1);
+    c.speeds[Math.floor(u*120)]=Math.round(c.v*3.6);
+    if(c.splits.length<2&&u>=(c.splits.length+1)/3){
+     c.splits.push(timeAt((c.lap+(c.splits.length+1)/3)*T.L)-c.lapStart);
+    }
+   }
    if(!c.finish&&c.s>=(c.lap+1)*T.L){
-    const cross=this.t-(c.s-(c.lap+1)*T.L)/Math.max(1,c.v);
+    const cross=timeAt((c.lap+1)*T.L);
+    if(pilot){
+     const [a,b]=c.splits,lap=cross-c.lapStart;
+     c.times.push({lap,split:[a,b-a,lap-b],top:c.topSpeed,speeds:c.speeds});
+     c.topSpeed=0;c.splits=[];c.speeds=[];
+    }
     c.last=cross-c.lapStart;c.lapStart=cross;c.lap++;c.split=this.t;
     if(c.last<c.best){
       c.best=c.last;
@@ -227,12 +245,16 @@ export class Race{
   if(c.gone)return;
   c.quiet=(c.quiet||0)+dt;
   // No report for a while: slow the car down gently instead of letting it run on into the scenery.
-  if(c.quiet>.6){c.v=Math.max(0,c.v-dt*22);c.yaw*=Math.exp(-dt*4)}
-  else c.v=clamp(c.v+(c.accel||0)*dt,0,99);
+  if(c.quiet>1.15){c.v=Math.max(0,c.v-dt*22);c.yaw*=Math.exp(-dt*4)}
+  else {
+    if(c.quiet>.2&&c.accel>0)c.accel*=Math.exp(-.22*dt);
+    c.v=clamp(c.v+(c.accel||0)*dt,0,99);
+  }
   const e=c.err||(c.err={s:0,d:0,yaw:0}),k=1-Math.exp(-dt*9),p=this.track.sample(c.s);
-  c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23)+e.s*k;
+  const correction=clamp(e.s*k,-20*dt,20*dt);
+  c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23)+correction;
   c.d=clamp(c.d+Math.sin(c.yaw)*c.v*dt*(c.quiet<.25?1:0)+e.d*k,-13.55,13.55);
-  c.yaw+=(e.yaw||0)*k;e.s*=1-k;e.d*=1-k;e.yaw=(e.yaw||0)*(1-k);
+  c.yaw+=(e.yaw||0)*k;e.s-=correction;e.d*=1-k;e.yaw=(e.yaw||0)*(1-k);
  }
  step(dt,inputs){
   if(this.done&&!this.lap2)return;

@@ -1,0 +1,58 @@
+/* Playback is separate from the live dashboard, including in a two-player session. */
+#replay{
+ position:fixed;inset:0;z-index:15;pointer-events:none;
+ background:linear-gradient(#03071199,transparent 22%,transparent 65%,#030610d9);
+ font:700 clamp(14px,1.25vw,18px)/1.1 Barlow,Arial,sans-serif;
+ font-variant-numeric:tabular-nums;color:white;
+ --margin:max(3vw,var(--sl),var(--sr),12px)
+}
+#replay button,#replay input{pointer-events:auto;touch-action:none}
+.filmhead,.filmdeck{position:absolute;left:var(--margin);right:var(--margin)}
+.filmhead{display:flex;top:max(var(--st),3.5vh,12px);align-items:center;gap:1.4em}
+.filmhead b{background:#f31c32;transform:skew(-8deg);padding:.7em 1em;font:italic 900 1em Exo;text-transform:uppercase}
+.filmhead span{font:italic 800 1.05em Exo;text-shadow:0 2px 4px black}
+.filmhead button{margin-left:auto}
+#replay button{background:#0a101bee;border:1px solid #ffffff42;border-radius:5px;min-height:42px;min-width:5em;padding:.42em 1em;font:700 .94em Barlow,Arial;color:white}
+#replay button:disabled{opacity:.5}
+#replay button:enabled:is(:hover,:focus-visible,:active){background:#df1528}
+.filmdeck{bottom:max(var(--sb),3vh,10px);margin:auto;max-width:900px}
+.filmdata,.filmkeys{display:flex;gap:.55em;align-items:center}
+.filmdata{justify-content:space-between;gap:1.25em;text-shadow:0 2px 4px #030610}
+.filmdata strong{font:italic 900 1.2em Exo;white-space:pre;max-width:52%;text-overflow:ellipsis;overflow:hidden;border-left:4px solid;padding-left:.65em;text-transform:uppercase}
+.filmdata span{margin-right:auto}.filmdata time{color:#e1e5ed}
+.filmdeck input{margin:0;display:block;width:100%;height:36px;appearance:none;-webkit-appearance:none;background:linear-gradient(90deg,#ff263a var(--done),#ffffff55 var(--done)) center / 100% 4px no-repeat;cursor:pointer;user-select:none}
+.filmdeck input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0006}
+.filmdeck input::-moz-range-thumb{background:#fff;width:16px;height:16px;border:0;border-radius:50%}
+.filmkeys{justify-content:center}
+#replay .filmkeys button:first-child{background:#f32634}
+#replay .filmkeys button:nth-child(3){min-width:7.6em}
+@media(max-width:560px){
+ .filmhead span{display:none}
+ #replay .filmkeys button{min-width:0;flex:1;padding:.5em .25em}
+ .filmkeys,.filmdata{gap:.4em}
+ .filmdata strong{font-size:.94em;max-width:44%}
+ .filmdata span,.filmdata time{font-size:.86em}
+}
+@media(max-height:500px){.filmhead{top:max(7px,var(--st))}.filmdeck{bottom:max(6px,var(--sb))}.filmdeck input{height:27px}}
+/* Two unobtrusive chevrons per side, visible only in traffic. */
+.spot{position:absolute;top:58%;left:23%;width:clamp(15px,2.1vw,31px);height:clamp(24px,4vw,55px);color:#ffb849;filter:drop-shadow(0 1px 3px #090b12);opacity:0;transition:opacity .14s;pointer-events:none}
+.spot.r{left:auto;right:23%;transform:scaleX(-1)}
+.spot:before,.spot:after{position:absolute;content:'';inset:0 33% 0 0;background:currentColor;clip-path:polygon(61% 0,100% 0,41% 50%,100% 100%,61% 100%,0 50%)}
+.spot:after{left:45%;right:-12%;opacity:.5}
+.spot.warn,.spot.close{opacity:1}.spot.close{color:#ff293e}.spot.close:after{opacity:1}
+.split .spot{top:54%;height:12%}
+@media(orientation:portrait){.spot{left:9%;top:55%}.spot.r{right:9%}}
+.lapreport{margin:0 0 1.2em;background:#080e19dd;border-radius:5px;padding:1.1em;border-top:2px solid var(--red);font-variant-numeric:tabular-nums}
+.lapreport h3,.traceTitle,.lapreport p{display:flex;align-items:center;justify-content:space-between;margin:0 0 .72em}
+.lapreport h3{font:italic 900 1.35em Exo;text-transform:uppercase}
+.lapreport h3 small,.traceTitle{font:700 .84em Barlow;color:#c2cedb}
+.lapreport h3 small{font-size:.65em}
+.traceTitle b,.lapreport .mint{color:#42e6bf}
+.lapreport .purple{color:#d3a1ff}
+.lapreport .trace{display:block;width:100%;height:clamp(44px,10vh,105px);background:repeating-linear-gradient(#ffffff07 0 1px,transparent 1px 24%);border-bottom:1px solid #ffffff30}
+.lapreport table{width:100%;text-align:right;border-collapse:collapse;font-size:.95em}
+.lapreport th,.lapreport td{padding:.48em .12em;border-bottom:1px solid #ffffff16}
+.lapreport th{font-size:.86em;color:#b2c2d4}
+.lapreport :is(th,td):first-child{text-align:left}
+.lapreport p.tip{margin:1em 0 0}
+@media(max-width:600px){.lapreport{padding:.7em}.lapreport table{font-size:clamp(11px,3.45vw,15px)}}

@@ -10,7 +10,7 @@ export const EFFECTS=[
  ['shadows','Cascaded shadows','Sharp close shadows, softer far ones, no flicker'],
  ['ripples','Ripple simulation','Standing water that tyres push into real waves'],
  ['smoke','Volumetric smoke','Tyre smoke, dust and spray with lit depth'],
- ['haze','Heat haze','Air shimmering behind exhausts and over hot tarmac'],
+ ['haze','Heat haze','Shimmer behind rivals and above hot tarmac'],
  ['rays','God rays','Sunbeams between trees, stands and gantries'],
  ['blur','Motion blur','Speed blur on the world while cars stay sharp']
 ];

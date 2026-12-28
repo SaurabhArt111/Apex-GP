@@ -4,6 +4,7 @@ import {Net,applyState,cleanOptions,findRoom,MAX_PLAYERS} from './net.js';
 import {Showroom} from './showroom.js';
 import {Renderer,raceRenderer} from './world.js';
 import {ic,mapSVG} from './icons.js';
+import {ReplayTape,ReplayPlayer} from './replay.js';
 import {HUD,Sound} from './telemetry.js';
 import {EFFECTS,on} from './fx.js';
 
@@ -13,7 +14,7 @@ const modes=['Quick Race','Time Trial','Multiplayer','Garage'],images=['race','t
 const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let db;
 try{db=JSON.parse(localStorage.getItem('apexGP1'))}catch{}
-const cfg={track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,fx:{},...db?.cfg};
+const cfg={track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,motion:1,radar:1,fx:{},...db?.cfg};
 if(!cfg.fx||typeof cfg.fx!=='object')cfg.fx={};
 for(const [k] of EFFECTS)on[k].value=cfg.fx[k]===0?0:1;
 let drivers=db?.drivers||[{name:'Driver 01',color:0,num:7},{name:'Driver 02',color:1,num:21}];
@@ -27,6 +28,7 @@ function save(){try{localStorage.setItem('apexGP1',JSON.stringify({cfg,drivers,r
 blockSelection(document);
 const touch=new TouchInput(),display=installDisplay(()=>{if(page==='race')pause()},toast);
 let page='home',focus=0,homeFocus=0,tab=isTouchScreen()?4:0,editor=0,prev='home',prevFocus=0;
+let tape,playback;
 let renderer,studio,race,hud,angle=2.21,drag=0,dragging=false,spinning=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const audio=new Sound(cfg);
 let menuPad=false,paused=false;
@@ -64,7 +66,7 @@ function onNet(m){
  }
 }
 function connect(first,text='Connecting…'){netError='';wait=text;net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
-function endRace(){paused=false;online=false;finishedAt=0;game.hidden=true;game.className='';$('#art').hidden=false;audio.silence();race=null;clearInputs()}
+function endRace(){tape=null;paused=false;online=false;finishedAt=0;game.hidden=true;game.className='';$('#art').hidden=false;audio.silence();race=null;clearInputs()}
 const touchMode=()=>displayMode(cfg.touch,isTouchScreen());
 const light=text=>'<div class="eyebrow"><i class="stripes"></i>'+text+'</div>';
 const pane=(s,title,contents,cl='')=>'<section class="pane '+cl+'">'+light(s)+'<h1>'+title+'</h1>'+contents+'</section>';
@@ -73,8 +75,8 @@ const iconBtn=(id,name,icon)=>'<button class="icon" data-do="'+id+'" aria-label=
 const key=k=>'<kbd>'+k+'</kbd>';
 const primary=(id,txt,ico='race')=>'<button class="primary nav" data-do="'+id+'"><span>'+ic(ico)+'<b>'+txt+'</b></span></button>';
 const choices={
- track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,10]],skill:['AI difficulty',['Rookie','Sport','Expert']],ai:['AI opponents',[0,3,5,7,9]],
- assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],touch:['Touch controls',['Auto','Gestures','Buttons','Off']],slot:['Active driver',[]]
+ track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,10]],skill:['AI difficulty',['Rookie','Sport','Expert','Elite']],ai:['AI opponents',[0,3,5,7,9]],
+ motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],touch:['Touch controls',['Auto','Gestures','Buttons','Off']],slot:['Active driver',[]]
 };
 function row(k){
  let [name,list]=choices[k],val=k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
@@ -109,7 +111,7 @@ function controls(){
 function show(pageName,index=0){
  const same=page===pageName, scrollOffset=same?$('.pane')?.scrollTop||0:0;
  page=pageName;focus=index;document.body.dataset.page=page;
- ui.hidden=page==='race';
+ ui.hidden=page==='race'||page==='replay';
  if(ui.hidden)return;
  const t=tracks[cfg.track];
  document.body.className=page==='home'?'':'inner';
@@ -126,7 +128,7 @@ function show(pageName,index=0){
  }else if(page==='online')html=lobby();
  else if(page==='controls')html=controls();
  else if(page==='settings'){
-  html=pane('Preferences','Settings',rows(['quality'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','camera','touch','sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens use gestures by default.','Drag on the left to steer and on the right for pedals.','Use the steering and pedal buttons.','Touch driving is hidden.'][cfg.touch]+'</p>'+primary('back','Done','settings'));
+  html=pane('Preferences','Settings',rows(['quality','motion'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','radar','camera','touch','sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens use gestures by default.','Drag on the left to steer and on the right for pedals.','Use the steering and pedal buttons.','Touch driving is hidden.'][cfg.touch]+'</p>'+primary('back','Done','settings'));
  }else if(page==='effects'){
   html=pane('Graphics','Visual effects','<p class="tip" style="margin:0 0 1em">Switch each effect on or off. Pause a race to compare them live. The Performance level, and Adaptive on slower devices, may skip some to keep the game smooth.</p><div class="rows fx">'+EFFECTS.map(([k,n,d])=>'<button class="nav row" data-do="fx" data-key="'+k+'" aria-pressed="'+!!on[k].value+'"><span>'+n+'<small>'+d+'</small></span><span class="switch"></span></button>').join('')+'</div>'+primary('back','Done','settings'),'effects');
  }else if(page==='garage'||page==='profile'){
@@ -134,10 +136,12 @@ function show(pageName,index=0){
   let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div><div class="label">Car livery</div><div class="swatches">'+colours.map((v,i)=>'<button class="nav swatch '+(d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div>';
   html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet'),'garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">Drag to rotate</p></aside>';
  }else if(page==='pause'){
-  html=pane('Lap '+Math.min(race.laps,race.humans[0].lap+1)+' / '+race.laps+' &nbsp; '+race.track.name,online?'Race menu':'Paused',(online?'<p class="tip">The online race keeps running while this menu is open.</p>':'')+primary('resume','Resume','play')+'<div class="rows" style="margin-top:1em">'+(online?'':action('restart','Restart race'))+action('controls','Controls')+action('settings','Settings')+action('home','Exit to main menu')+'</div>');
+  html=pane('Lap '+Math.min(race.laps,race.humans[0].lap+1)+' / '+race.laps+' &nbsp; '+race.track.name,online?'Race menu':'Paused',(online?'<p class="tip">The online race keeps running while this menu is open.</p>':'')+primary('resume','Resume','play')+'<div class="rows" style="margin-top:1em">'+(online?'':replayLink()+action('restart','Restart race'))+action('controls','Controls')+action('settings','Settings')+action('home','Exit to main menu')+'</div>');
+ }else if(page==='report'){
+  html=pane(race.track.name+' / Race data','Lap analysis',race.humans.map(analysis).join('')+primary('back','Results','race'),'report');
  }else if(page==='results'){
   const c=race.humans[0],title=race.trial?'Time trial':race.duo?escape(race.humans.slice().sort((a,b)=>a.finish-b.finish)[0].name)+' wins':c.rank===1?'Victory':'Finished P'+c.rank;
-  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div>'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+action('home','Main menu')+'</div>','results');
+  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div>'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+(race.humans.some(c=>c.times.length)?action('report','Lap analysis '+ic('next')):'')+replayLink()+action('home','Main menu')+'</div>','results');
  }
  area.innerHTML=html;
  if(!same)area.scrollTop=0;
@@ -181,7 +185,8 @@ function garage(){
 function leave(){
  if(page==='race')return pause();
  if(page==='pause')return resume();
- if(page==='effects')return show('settings',1);
+ if(page==='report')return show('results');
+ if(page==='effects')return show('settings',2);
  if(page==='controls'||page==='settings'||page==='profile')return show(prev,prevFocus);
  if(page==='online'){net?.close();return show('setup')}
  if(page!=='home')home();
@@ -192,7 +197,7 @@ function home(){
 function openPanel(target){
  if(page===target)return leave();
  if(!['effects','controls','settings','profile'].includes(page)){prev=page;prevFocus=focus}
- if(target==='profile'&&paused){toast('Driver profiles are available between races.');return}
+ if(target==='profile'&&race){toast('Driver profiles are available between races.');return}
  if(target==='profile')editor=cfg.slot;
  show(target,target==='controls'?tab:0);
 }
@@ -229,6 +234,8 @@ function perform(btn,dir=1){
  else if(a==='use'){cfg.slot=editor;save();leave()}
  else if(a==='helpTab'){tab=n;show(page,n)}
  else if(a==='start'||a==='restart')startRace();
+ else if(a==='replay')openReplay();
+ else if(a==='report')show('report');
  else if(a==='resume')resume();
  else if(a==='home')home();
 }
@@ -282,6 +289,12 @@ function mouseDisplay(){$('[data-game="mouse"]')?.classList.toggle('on',mouse.on
 window.addEventListener('keydown',e=>{
  if(display.dialog.open||e.metaKey||e.ctrlKey||e.altKey)return;
  const k=e.code;
+ if(playback){
+   if(k==='Tab'||(k==='Enter'||k==='Space')&&e.target.tagName==='BUTTON')return;
+   e.preventDefault();
+   if(!e.repeat||k.startsWith('Arrow')){if(k==='KeyF')fullscreen();else playback.key(k)}
+   return;
+ }
  if(e.target.tagName==='INPUT'){
    if(k==='Enter'||k==='Escape'){e.target.blur();select(focus+1);e.preventDefault()}return;
  }
@@ -311,7 +324,7 @@ window.addEventListener('keydown',e=>{
  if(k==='KeyG')openPanel('settings');
 });
 window.addEventListener('keyup',e=>{keys[e.code]=false});
-window.addEventListener('blur',()=>{clearInputs();if(page==='race')pause()});
+window.addEventListener('blur',()=>{if(playback&&playback.play)playback.action('play');clearInputs();if(page==='race')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&page==='race')pause()});
 game.addEventListener('click',e=>{
  if(page==='race'&&e.target.closest('[data-game="full"]'))fullscreen();
@@ -384,7 +397,10 @@ function readGamepads(){
   let hit=k=>btns[k]&&!prev[k];
   if(btns.some((v,j)=>v&&!prev[j])){
    if(!menuPad){menuPad=true;footer()}
-   if(page==='race'){
+   if(playback){
+    const act=[['exit',1],['camera',3],['driver',2],['play',0],['play',9],['speed',5],['back',14],['forward',15]].find(x=>hit(x[1]));
+    if(act)playback.action(act[0]);
+   }else if(page==='race'){
     const id=race.duo&&pads.length===1?1:i;
     if(hit(9))pause();
     else if(hit(3))driverAction(id,'cam');
@@ -460,10 +476,10 @@ async function enter(next){
  if(!renderer)renderer=new Renderer();
  progress(next.track,.08);await breathe();
  renderer=await raceRenderer(renderer);
- renderer.onlost=()=>{if(page==='race')pause();toast('Graphics were reset by the device. Restoring…')};
+ renderer.onlost=()=>{if(playback)playback.action('exit');if(page==='race')pause();toast('Graphics were reset by the device. Restoring…')};
  renderer.onrestored=()=>{if(race){renderer.cubes=renderer.post=null;renderer.prepare($('#scene'),race);renderer.draw(0);toast('Graphics restored')}};
  $('#art').hidden=true;game.hidden=false;game.classList.remove('paused');
- race=next;progress(next.track,.3);await breathe();
+ race=next;tape=online?null:new ReplayTape(race);progress(next.track,.3);await breathe();
  renderer.prepare($('#scene'),race);progress(next.track,.55);await breathe();
  if(renderer.warm)await renderer.warm(p=>progress(next.track,.55+p*.4));
  hud=new HUD($('#overlay'),race);raceButtons();progress(next.track,1);
@@ -490,6 +506,33 @@ async function startOnline(m){
  }catch(err){console.error(err);progress(null);home();toast('Could not start the online race.')}
  finally{busy=false}
 }
+function analysis(c){
+ const laps=c.times;
+ if(!laps.length)return '';
+ const best=[0,1,2].map(i=>Math.min(...laps.map(x=>x.split[i])));
+ const fastest=laps.reduce((a,b)=>a.lap<=b.lap?a:b),peak=Math.max(...laps.map(x=>x.top));
+ const graph=fastest.speeds.map((v,i)=>i+','+(40-v*37/Math.max(peak,1)).toFixed(2)).filter(Boolean).join(' ');
+ const sec=n=>Number.isFinite(n)?n.toFixed(3):'—';
+ return '<div class="lapreport"><h3>'+escape(c.name)+' <small>'+Math.round(peak)+' km/h peak</small></h3>'+
+ '<div class="traceTitle">Fastest lap · speed by distance <b>'+fmt(fastest.lap)+'</b></div>'+
+ '<svg class="trace" viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="Speed by distance during fastest lap"><path d="M40 0V40 M80 0V40" stroke="#ffffff44" stroke-dasharray="2 2" stroke-width=".4"/><polygon points="0,40 '+graph+' 120,40" fill="#1fd6aa22"/><polyline points="'+graph+'" stroke="#40e8bf" stroke-width="2" vector-effect="non-scaling-stroke" fill="none"/></svg>'+
+ '<table><thead><tr><th>Lap</th><th>S1</th><th>S2</th><th>S3</th><th>Time</th></tr></thead><tbody>'+
+ laps.map((x,i)=>'<tr><td>'+(i+1)+'</td>'+x.split.map((v,j)=>'<td class="'+(v===best[j]?'purple':'')+'">'+sec(v)+'</td>').join('')+'<td class="'+(x===fastest?'mint':'')+'">'+fmt(x.lap)+'</td></tr>').join('')+
+ '</tbody></table><p class="tip">Best sectors combined <b>'+fmt(best.reduce((a,b)=>a+b,0))+'</b></p></div>';
+}
+function replayLink(){
+ return tape?.length>=.5?action('replay','Instant replay <span class="value">'+Math.ceil(tape.length-.00001)+' s '+ic('next')+'</span>'):'';
+}
+function openReplay(){
+ if(!tape||online||playback)return;
+ const from=page,which=focus;
+ game.classList.remove('paused');show('replay');clearInputs();
+ playback=new ReplayPlayer(tape,race,renderer,()=>{
+  playback=null;clearInputs();game.classList.add('paused');show(from,which);
+  if(from==='pause')renderer.draw(0);
+  lastFrame=performance.now();
+ });
+}
 function pause(){
  if(!race||race.done||page!=='race')return;
  paused=true;audio.silence();clearInputs();game.classList.add('paused');game.inert=true;show('pause');
@@ -499,6 +542,8 @@ function resume(){
  paused=false;clearInputs();raceButtons();mouseDisplay();game.classList.remove('paused');show('race');lastFrame=performance.now();
 }
 function finish(){
+ if(race.classified)return;
+ race.classified=true;
  // Let the remaining AI cars complete the race at full speed behind the scenes, so everyone gets a real finishing time.
  if(!online)for(let n=0;n<30000&&race.cars.some(c=>!c.finish);n++)race.step(.01,[]);
  audio.silence();audio.blip(880,.35);clearInputs();
@@ -526,7 +571,7 @@ function advance(dt,now,controls){
   race.alpha=clamp((at-race.t)/.01,0,1);net.publish(race,now);return;
  }
  accumulator+=dt;
- while(accumulator>=.01){race.step(.01,commands);accumulator-=.01}
+ while(accumulator>=.01){race.step(.01,commands);tape?.capture(race);accumulator-=.01}
  race.alpha=race.count>0?1:accumulator/.01;
 }
 // Let the finish breathe for a moment, then show the results. Online, wait at most 30 seconds for the others.
@@ -548,6 +593,7 @@ function loop(now){
  requestAnimationFrame(loop);
  if(busy)return;
  readGamepads();
+ if(playback){playback.tick(dt);return}
  if(page==='race'&&race){
    advance(dt,now,true);
    audio.update(race,dt);
@@ -556,7 +602,7 @@ function loop(now){
    if(raceOver(now))finish();
  }else if(online&&race){
    advance(dt,now,false);
-   if(page!=='results'&&raceOver(now)){paused=false;finish()}
+   if(!race.classified&&raceOver(now)){paused=false;finish()}
    else if(page==='results'){const k=race.cars.filter(c=>c.finish).length+':'+!!net.room?.host;if(k!==resultsKey){resultsKey=k;show('results',focus)}}
  }else if((page==='garage'||page==='profile')&&studio&&now>stamp+(renderer.fallback?52:15)){
    if(spinning)angle+=Math.min(.1,(now-stamp)/1000)*.28;

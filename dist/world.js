@@ -214,23 +214,44 @@ export class Renderer{
  }
  look(c,V,w,h,dt){
   const {race,camera:cam}=this,Tk=race.track,q=race.view(c),v=c.v,mode=c.back?3:c.cam,chase=mode===0,wide=w/h;
-  const cut=V.mode!==mode||V.s===undefined||Math.abs(q.s-V.s)>v*dt*2+3;if(cut)V.fresh=true;V.mode=mode;V.s=q.s;
+  const motion=still?0:[0,.57,1][race.cfg.motion??1];
+  const cut=V.fresh||V.mode!==mode||V.s===undefined||Math.abs(q.s-V.s)>v*dt*2+3;if(cut)V.fresh=true;V.mode=mode;V.s=q.s;
+  if(race.replay&&mode>=3){
+   const p=Tk.sample(q.s,q.d),block=Math.floor((q.s+39)/103);
+   if(block!==V.block&&mode===3)V.fresh=true;
+   V.block=block;
+   const station=block*103+22,side=Tk.near(station).k>0?-1:1;
+   let target=p;
+   if(mode===3){
+    const pos=Tk.sample(station,side*11.6);
+    cam.position.set(pos.x,pos.y+4.3,pos.z);
+    const range=cam.position.distanceTo(new T.Vector3(p.x,p.y,p.z));
+    cam.fov=clamp(2*Math.atan(7.9/(range*Math.min(1,wide)))*180/PI,14,94);
+   }else{
+    const pos=Tk.sample(q.s-18,q.d*.3+10);
+    cam.position.set(pos.x,p.y+20,pos.z);
+    target=Tk.sample(q.s+6,q.d*.7);cam.fov=clamp(50/Math.min(1,wide),50,92);
+   }
+   cam.aspect=wide;cam.near=.24;cam.updateProjectionMatrix();
+   cam.lookAt(target.x,target.y+.58,target.z);cam.updateMatrixWorld();
+   return {q,p,mode,chase};
+  }
   const ease=(a,b,r)=>cut?b:mix(a,b,1-Math.exp(-r*dt));
   const pull=clamp(((c.gas||0)*(1-v/110)-(c.brake||0)*1.1)*.75+(c.boost?.35:0),-1,1);
-  V.pull=ease(V.pull||0,pull,3.2);V.yaw=ease(V.yaw,q.yaw,chase?5.5:30);V.lat=ease(V.lat,c.steer||0,4);
+  V.pull=ease(V.pull||0,pull,3.2);V.yaw=ease(V.yaw,q.yaw,chase?6.5:30);V.lat=ease(V.lat,c.steer||0,4);
   if(c.flash>0&&!V.hit)V.trauma=Math.min(1,V.trauma+.25+.5*(c.knock||.3));V.hit=c.flash>0;V.trauma=Math.max(0,V.trauma-dt*1.7);
-  const rumble=still?0:(Math.abs(q.d)>9.4?Math.min(v*.0011,.045):Math.abs(q.d)>8.05?Math.min(v*.0006,.026):v*v*2.2e-7),hit=still?0:V.trauma**2*.16;
-  const field=chase?Math.max(48,60-6*(wide-1.6)):67;V.fov=ease(V.fov,clamp(field+v*.085+(c.boost?4:0),41,88),4);
+  const rumble=motion*(Math.abs(q.d)>9.4?Math.min(v*.0011,.045):Math.abs(q.d)>8.05?Math.min(v*.0006,.026):v*v*2.2e-7),hit=motion*V.trauma**2*.13;
+  const field=chase?Math.max(48,60-6*(wide-1.6)):67;V.fov=ease(V.fov,clamp(field+3+motion*(v*.07-3+(c.boost?2.8:0)),41,88),4);
   cam.fov=V.fov;cam.aspect=wide;cam.near=chase||c.back?.35:.12;cam.updateProjectionMatrix();
-  const distance=chase?(wide<1?9.6:6.9)+V.pull*.75:mode===1?-.13:mode===2?-2.37:2.65,height=chase?2.42:mode===1?.87:mode===2?.68:1.16;
-  const p=Tk.sample(q.s,q.d),ang=p.angle+V.yaw*(chase?.45:1),t=race.t,jx=(Math.sin(t*61)+Math.sin(t*37.3))*.5,jy=(Math.sin(t*73.1)+Math.sin(t*47.7))*.5;
+  const distance=chase?(wide<1?9.6:6.9)+V.pull*.51*motion:mode===1?-.13:mode===2?-2.37:2.65,height=chase?2.42:mode===1?.87:mode===2?.68:1.16;
+  const p=Tk.sample(q.s,q.d),ang=p.angle+V.yaw*(chase?.31+.11*motion:1),t=race.t,jx=(Math.sin(t*61)+Math.sin(t*37.3))*.5,jy=(Math.sin(t*73.1)+Math.sin(t*47.7))*.5;
   cam.position.set(p.x-distance*Math.sin(ang),p.y+height-distance*p.dy+rumble*jy+hit*jy,p.z+distance*Math.cos(ang));
-  if(chase){const back=Tk.sample(q.s-distance,q.d);cam.position.y=Math.max(cam.position.y,back.y+1.3);cam.position.x+=-p.tz*-V.lat*.22;cam.position.z+=p.tx*-V.lat*.22}
+  if(chase){const back=Tk.sample(q.s-distance,q.d);cam.position.y=Math.max(cam.position.y,back.y+1.3);cam.position.x+=-p.tz*-V.lat*.18*motion;cam.position.z+=p.tx*-V.lat*.18*motion}
   cam.position.x+=-p.tz*hit*jx;cam.position.z+=p.tx*hit*jx;
   const ahead=Tk.sample(q.s+(c.back?-21:18),q.d),aim=chase?.3:.22,yaw=ang+(c.back?PI:0),g=c.back?-1:1;
   const dx=mix(Math.sin(yaw),ahead.tx*g,aim),dz=mix(-Math.cos(yaw),ahead.tz*g,aim),pitch=(c.back?-p.dy:p.dy)-(chase?.142:mode===1?.12:.054);
   cam.lookAt(cam.position.x+dx,cam.position.y+pitch,cam.position.z+dz);
-  V.roll=ease(V.roll||0,clamp(p.k*v*v*.0011,-.045,.045),6);cam.rotateZ(V.roll+hit*jx*.12);cam.updateMatrixWorld();
+  V.roll=ease(V.roll||0,clamp(p.k*v*v*.0011,-.045,.045),6);cam.rotateZ(V.roll*motion*.8+hit*jx*.12);cam.updateMatrixWorld();
   return {q,p,mode,chase};
  }
  draw(dt=0){
@@ -244,7 +265,7 @@ export class Renderer{
   this.circuit.detail.visible=!!on.modeling.value;
   race.cars.forEach((c,i)=>{
    const m=cars[i],q=race.view(c);
-   m.lean=mix(m.lean||0,clamp(Tk.near(c.s).k*c.v*c.v*.0009,-.022,.022),1-Math.exp(-6*dt));m.dive=mix(m.dive||0,clamp((c.brake||0)*-.011+(c.gas||0)*.004,-.012,.006),1-Math.exp(-7*dt));
+   m.lean=mix(m.lean||0,clamp(Tk.near(c.s).k*c.v*c.v*.0009,-.022,.022),race.replay?1:1-Math.exp(-6*dt));m.dive=mix(m.dive||0,clamp((c.brake||0)*-.011+(c.gas||0)*.004,-.012,.006),race.replay?1:1-Math.exp(-7*dt));
    this.place(m,q.s,q.d,q.yaw,m.lean,m.dive);m.updateWheels(c.steer,q.s);
    m.stop.material.color.set(c.brake>.1?0xff2a18:c.boost?(U.uTime.value*9%1<.5?0xff2a18:0x2a0508):0x5a0a10).multiplyScalar(c.brake>.1||c.boost?5:1);
   });
@@ -253,11 +274,11 @@ export class Renderer{
   const drawLine=race.cfg.line,per=34;
   for(let idx=0;idx<race.players;idx++){
    const c=race.humans[idx],V=this.views[idx],{q,p,mode,chase}=this.look(c,V,w,h,dt);
-   if(V.fresh)U.uTime.value+=0;
+   const motion=still?0:[0,.57,1][race.cfg.motion??1];
    cars.forEach((m,i)=>{
     const o=race.cars[i],gap=race.delta(o.s-q.s),own=o===c;m.cockpit(own&&mode===1,o);
     m.far(!own&&Math.abs(gap)>(this.tier===0?26:48));
-    m.visible=!o.gone&&(own?mode===0||mode===1:Math.abs(gap)<L.far)&&!(o.soft>0&&!own&&U.uTime.value*10%1<.4);
+    m.visible=!o.gone&&(own?mode===0||mode===1||race.replay&&mode>=3:Math.abs(gap)<L.far)&&!(o.soft>0&&!own&&U.uTime.value*10%1<.4);
    });
    if(this.ghost)this.ghost.visible=this.ghost.show;
    this.line.visible=!!drawLine&&!c.back;
@@ -290,13 +311,13 @@ export class Renderer{
    const rays=this.allowed('rays')&&facing>.05?clamp((facing-.05)*2.2,0,1)*clamp(1.9-Math.max(Math.abs(sv.x),Math.abs(sv.y)),0,1):0;
    if(rays>0){const m=P.raysMat.uniforms;m.tScene.value=P.main.texture;m.tDepth.value=P.main.depthTexture;m.uSun.value.set(sv.x*.5+.5,sv.y*.5+.5);m.uAspect.value=w/h;m.uPower.value=rays;P.run(P.raysMat,P.rays)}
    P.haze.forEach(z=>z.z=0);
-   if(this.allowed('haze')){
-    const list=race.cars.map(o=>[o,race.delta(o.s-q.s)]).filter(([o,g])=>!o.gone&&o.v>1&&g<42&&(g>2||o===c&&chase)).sort((a,b)=>a[1]-b[1]).slice(0,6);
+   if(motion&&this.allowed('haze')){
+    const list=race.cars.map(o=>[o,race.delta(o.s-q.s)]).filter(([o,g])=>!o.gone&&o.v>1&&g<42&&g>3.5&&o!==c).sort((a,b)=>a[1]-b[1]).slice(0,6);
     list.forEach(([o],i)=>{const a=race.view(o),e=Tk.sample(a.s-3,a.d),v=new T.Vector3(e.x,e.y+.62,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1&&Math.abs(v.x)<1.3)P.haze[i].set(v.x*.5+.5,v.y*.5+.5,clamp(.62/(far*Math.tan(cam.fov*PI/360)),0,.2),far-1.2)});
    }
    u.tScene.value=P.main.texture;u.tDepth.value=P.main.depthTexture;u.tSmoke.value=P.smoke.texture;u.tRays.value=P.rays.texture;u.tB1.value=P.b1[0].texture;u.tB2.value=P.b2[0].texture;
    u.uInv.value.copy(inv);u.uPrev.value.copy(V.prev);u.uCam.value.copy(cam.position);u.uAspect.value=w/h;u.uSunC.value.set(this.sky.info.sun).multiplyScalar(1.0);
-   u.uSmoke.value=smoke?1:0;u.uRays.value=rays>0?1:0;u.uBlur.value=this.allowed('blur')&&!still&&dt>0?clamp(.0072/dt,0,1):0;u.uHot.value=this.allowed('haze')?[.7,.12,1.25][Tk.id]:0;u.uGround.value=p.y;u.uExp.value=this.sky.info.exposure;u.uPx.value.set(1/rw,1/rh);u.uSharp.value=scale<.99?.35:.16;
+   u.uMotion.value=motion;u.uSmoke.value=smoke?1:0;u.uRays.value=rays>0?1:0;u.uBlur.value=this.allowed('blur')&&motion&&dt>0&&dt<.09&&!V.fresh?clamp(.006/dt,0,1)*Math.sqrt(motion):0;u.uHot.value=motion&&this.allowed('haze')?[.7,.12,1.25][Tk.id]:0;u.uGround.value=p.y;u.uExp.value=this.sky.info.exposure;u.uPx.value.set(1/rw,1/rh);u.uSharp.value=scale<.99?.35:.16;
    P.quad.material=P.finalMat;r.setRenderTarget(null);r.setViewport(0,idx===0?this.height-h:0,w,h);r.setScissor(0,idx===0?this.height-h:0,w,h);r.setScissorTest(race.players>1);r.render(P.scene,P.cam);r.setScissorTest(false);r.setViewport(0,0,w,this.height);
    if(idx===0&&race.owned){
     this.tags=[];
