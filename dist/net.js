@@ -2,12 +2,12 @@
 //  - SocketLink talks to server/rooms.mjs (node start.mjs --lan, or any Node host).
 //  - ClaudeLink uses the live room of a shared Claude artifact, so no server is needed there.
 // Every player drives their own car, all share one race clock, and AI cars are driven by the host.
-import {clamp} from './simulation.js';
+import {clamp,circuits} from './simulation.js';
 
 export const MAX_PLAYERS=8,MAX_CARS=12;
 const int=(v,a,b,f)=>Number.isInteger(v)&&v>=a&&v<=b?v:f, pick=(v,list,f)=>list.includes(v)?v:f;
 export const cleanDriver=m=>({name:(String(m?.name||'').replace(/[\u0000-\u001f\u007f]/g,'').trim()||'Driver').slice(0,13),color:int(m?.color,0,7,0),num:int(m?.num,1,99,7)});
-export const cleanOptions=(m,o={track:0,laps:3,ai:5,skill:1,open:1})=>({track:int(m?.track,0,2,o.track),laps:pick(m?.laps,[1,2,3,5,10],o.laps),ai:pick(m?.ai,[0,3,5,7,9],o.ai),skill:int(m?.skill,0,3,o.skill),open:int(m?.open,0,1,o.open)});
+export const cleanOptions=(m,o={track:0,laps:3,ai:5,skill:1,open:1})=>({track:int(m?.track,0,circuits.length-1,o.track),laps:pick(m?.laps,[1,2,3,5,10],o.laps),ai:pick(m?.ai,[0,3,5,7,9],o.ai),skill:int(m?.skill,0,3,o.skill),open:int(m?.open,0,1,o.open)});
 // id, s, d, v, yaw, steer, gear, brake, boost, finish, lap, best, last, jump
 const FIELDS=14;
 export const cleanCars=(cars,mayDrive)=>!Array.isArray(cars)?[]:cars.slice(0,MAX_CARS+8).filter(c=>Array.isArray(c)&&c.length===FIELDS&&c.every((v,i)=>i===11&&v===null||Number.isFinite(v))
@@ -83,7 +83,7 @@ class SocketLink{
 // One shared "record" written by the host lists the players, the options and the start time. Everything travels as presence.
 class ClaudeLink{
   constructor(net,api){this.net=net;this.api=api}
-  rooms(){return this.api.peers().filter(p=>!p.sameTab&&p.presence?.open).map(p=>p.presence.open).filter(o=>/^[A-Z]{4}$/.test(o?.code)).map(o=>({code:o.code,n:int(o.n,1,MAX_PLAYERS,1),track:int(o.track,0,2,0),host:cleanDriver({name:o.host}).name}))}
+  rooms(){return this.api.peers().filter(p=>!p.sameTab&&p.presence?.open).map(p=>p.presence.open).filter(o=>/^[A-Z]{4}$/.test(o?.code)).map(o=>({code:o.code,n:int(o.n,1,MAX_PLAYERS,1),track:int(o.track,0,circuits.length-1,0),host:cleanDriver({name:o.host}).name}))}
   async open(m){
     this.driver=cleanDriver(m);
     if(m.t==='list')return this.net.receive({t:'rooms',rooms:this.rooms()});
@@ -178,16 +178,125 @@ class ClaudeLink{
   close(){this.closed=true;clearInterval(this.timer);clearTimeout(this.deadline);this.off?.();this.r?.leave();this.r=null;this.rec=null;this.api.presence({open:null}).catch(()=>{})}
 }
 
+// Internet rooms without a server of your own: browsers connect to each other directly (WebRTC). A free public service
+// (PeerJS cloud) only introduces them. The host's browser runs the same room code as the Node server.
+// To use your own introduction server, set PEER, for example {host:'peer.example.com',port:443,path:'/',secure:true}.
+const PEER=globalThis.APEX_PEER||{},PREFIX='apexgp5-',QUICK=['QKAA','QKBB','QKCC','QKDD'];
+let library=null;
+const loadPeer=()=>library||=import('./lib/peerjs.js').then(()=>{const P=globalThis.peerjs?.Peer||globalThis.Peer;if(!P)throw new Error('missing');return P}).catch(e=>{library=null;throw e});
+class PeerLink{
+  constructor(net){this.net=net;this.token=null}
+  fail(msg){if(!this.closed)this.net.on({t:'error',msg})}
+  // Opens our own end. Resolves with the peer, or rejects with the reason.
+  async mine(id){
+    const Peer=await loadPeer();
+    return new Promise((ok,no)=>{
+      const p=id?new Peer(PREFIX+id,PEER):new Peer(PEER),wait=setTimeout(()=>{p.destroy();no({type:'network'})},12000);
+      p.on('open',()=>{clearTimeout(wait);ok(p)});p.on('error',e=>{clearTimeout(wait);p.said?.(e);no(e)});
+      p.on('disconnected',()=>{if(!this.closed&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch{}},1500)});
+    });
+  }
+  async open(m){
+    if(m.t==='list')return this.net.receive({t:'rooms',rooms:[]});
+    try{
+      if(m.t==='quick'){
+        this.peer=await this.mine();let free=null;
+        for(const code of QUICK){
+          if(this.closed)return;
+          const r=await this.join(code,m,4500);if(r===true)return;
+          if(r==='none'){free=code;break}
+        }
+        this.peer.destroy();if(this.closed)return;
+        return await this.host({...m,code:free||newCode(),opts:{...m.opts,open:1}});
+      }
+      if(m.t==='create')return await this.host({...m,code:newCode()});
+      this.peer=await this.mine();const r=await this.join(m.code,m,12000);
+      if(r!==true)this.fail(r==='none'?'No room with that code is open right now':r==='slow'?'The other player could not be reached. One of the networks may block direct play. Try another Wi-Fi or mobile data.':r);
+    }catch(e){this.fail(e?.type==='browser-incompatible'?'This browser cannot join online rooms':'Could not reach the online service. Check your internet connection.')}
+  }
+  async host(m,again=0){
+    const {createRooms}=await import('./rooms-core.js');
+    try{this.peer=await this.mine(m.code)}catch(e){if(e?.type==='unavailable-id'&&again<4)return this.host({...m,code:newCode()},again+1);throw e}
+    if(this.closed)return this.peer.destroy();
+    const core=this.core=createRooms(),me=this.self={room:null,heard:0,link:this,tx:msg=>queueMicrotask(()=>this.take(msg))},guests=new Map();
+    core.handle({player:me},{...m,t:'create'});
+    this.peer.on('connection',c=>{
+      const fast=c.label==='fast';let g=guests.get(c.peer);
+      c.on('open',()=>{
+        if(!g||!g.live&&!fast){g=guests.get(c.peer)||{};guests.set(c.peer,g)}
+        if(fast){g.fast=c;return}
+        g.main=c;g.live=true;g.at=Date.now();const conn=g.conn={};
+        conn.player={room:null,heard:0,link:c,cut:()=>c.close(),tx:msg=>{const line=msg.t==='state'&&g.fast?.open?g.fast:c;try{if(line.open&&(msg.t!=='state'||(line.dataChannel?.bufferedAmount||0)<60000))line.send(msg)}catch{}}};
+      });
+      c.on('data',d=>{const h=g||guests.get(c.peer);if(h)h.at=Date.now();if(h?.conn&&d&&typeof d==='object'&&d.t!=='create'&&d.t!=='quick'){try{core.handle(h.conn,d)}catch{}}});
+      if(!fast)c.on('close',()=>{const h=guests.get(c.peer);if(h?.main===c){h.live=false;core.drop(h.conn.player,c)}});
+      c.on('error',()=>{});
+    });
+    let beat=Date.now();this.timer=setInterval(()=>{core.watch();const t=Date.now();if(t-beat>2500)for(const h of guests.values())h.at=t;beat=t;for(const h of guests.values())if(h.live&&t-h.at>12000){h.live=false;h.main.close();core.drop(h.conn.player,h.main)}},1000);
+  }
+  // true when in, 'none' when nobody has that code, 'slow' when the two networks cannot reach each other, else the host's answer.
+  join(code,m,limit){
+    this.code=code;
+    return new Promise(done=>{
+      const c=this.peer.connect(PREFIX+code,{label:'main',reliable:true,serialization:'json'}),end=r=>{clearTimeout(wait);this.peer.said=null;if(r!==true)c.close();done(r)},wait=setTimeout(()=>end('slow'),limit);
+      this.peer.said=e=>{if(e.type==='peer-unavailable')end('none')};
+      let first=true;
+      c.on('open',()=>{
+        this.main=c;this.heard=Date.now();c.send(m.t==='resume'?m:{...m,t:'join',code});this.ping();clearInterval(this.timer);this.timer=setInterval(()=>this.ping(),1000);
+        const f=this.fast=this.peer.connect(PREFIX+code,{label:'fast',reliable:false,serialization:'json'});f.on('data',d=>this.take(d));f.on('error',()=>{});
+      });
+      c.on('data',d=>{if(first&&d.t==='error')return end(String(d.msg).slice(0,90));if(first&&d.t!=='pong'){first=false;end(true)}this.take(d)});
+      c.on('close',()=>{if(this.main===c&&!first)this.lostMain()});c.on('error',()=>{});
+    });
+  }
+  // Mid-race drop: try to get back to the same seat before giving up.
+  async lostMain(){
+    clearInterval(this.timer);this.main=null;if(this.closed)return;
+    if(this.token&&this.net.racing){
+      this.net.on({t:'reconnecting'});const until=Date.now()+16000;
+      while(Date.now()<until&&!this.closed){
+        try{if(this.peer.destroyed)this.peer=await this.mine();if(await this.join(this.code,{t:'resume',token:this.token},5000)===true)return}catch{}
+        await new Promise(r=>setTimeout(r,800));
+      }
+    }
+    if(!this.closed){this.net.room=null;this.net.on({t:'hostgone'})}
+  }
+  take(m){
+    this.heard=Date.now();
+    if(this.closed||!m||typeof m!=='object')return;
+    if(m.t==='pong')return this.net.clock.add(m.c,m.s);
+    if(m.t==='token'){this.token=m.token;return}
+    if(m.t==='state')m.cars=cleanCars(m.cars,()=>true);
+    this.net.receive(m);
+  }
+  // A vanished connection can stay silent for half a minute, so six quiet seconds count as lost.
+  ping(){
+    // If this page itself was busy (building a circuit), the silence is ours: start counting again.
+    const t=Date.now();if(t-(this.beat||t)>2500)this.heard=t;this.beat=t;
+    if(this.main&&t-this.heard>6000){const c=this.main;this.main=null;c.close();return this.lostMain()}this.send({t:'ping',c:Date.now()})}
+  send(m){
+    if(this.core)return this.core.handle({player:this.self},m);
+    const line=m.t==='state'&&this.fast?.open?this.fast:this.main;
+    try{if(line?.open&&(m.t!=='state'||(line.dataChannel?.bufferedAmount||0)<60000))line.send(m)}catch{}
+  }
+  close(){if(this.closed)return;try{this.send({t:'leave'})}catch{}this.closed=true;clearInterval(this.timer);const p=this.peer;setTimeout(()=>p?.destroy(),150)}
+}
+
 let claudeRoom=null;
 // Resolves to the live room of a Claude artifact, or null everywhere else.
 export function findRoom(){return claudeRoom||=Promise.resolve().then(()=>globalThis.claude?.use?.('room')??null).catch(()=>null)}
+
+// The Node launcher answers online.json when it was started for other devices (--lan or a public host).
+let serverKind=null;
+export const findServer=()=>serverKind||=(typeof location==='undefined'||!location.protocol.startsWith('http')?Promise.resolve('peer'):fetch('online.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>j?.rooms===true?'server':'peer').catch(()=>'peer'));
 
 export class Net{
   constructor(on){this.on=on;this.room=null;this.last=0;this.link=null;this.clock=new Clock();this.racing=false;this.at=0}
   async open(first){
     this.close();const mine=this.ticket={};this.clock=new Clock();
     const api=await findRoom();if(this.ticket!==mine)return;
-    this.link=api?new ClaudeLink(this,api):new SocketLink(this);
+    const kind=this.kind=api?'claude':await findServer();if(this.ticket!==mine)return;
+    this.link=kind==='claude'?new ClaudeLink(this,api):kind==='server'?new SocketLink(this):new PeerLink(this);
     this.link.open(first);
   }
   receive(m){

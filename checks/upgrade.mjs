@@ -32,7 +32,7 @@ console.log('30 second replay, interpolation, reset, live isolation and proximit
 for(const track of tracks){
  const race=new Race({...config,mode:1,track:track.id},names);race.count=0;
  const car=race.cars[0];
- for(let i=0;i<23000&&!race.done;i++)race.step(.01,[{gas:1,brake:0,steer:0}]);
+ for(let i=0;i<45000&&!race.done;i++)race.step(.01,[{gas:1,brake:0,steer:0}]);
  assert.equal(car.times.length,2);
  for(const item of car.times){
   assert(item.split.every(t=>t>0));

@@ -1,7 +1,8 @@
 // Race and garage renderer. Scene building lives in circuit.js, effects in fx.js, particles.js, sky.js and post.js.
 import * as T from './lib/three.js';
 import {formula} from './formula.js';
-import {clamp,mix,mod,puddles} from './simulation.js';
+import {realCar,hasModel,modelsReady} from './carmodel.js';
+import {clamp,mix,mod,puddles,rpm} from './simulation.js';
 import {buildCircuit} from './circuit.js';
 import {carPart,U,on,LEVELS,SPLITS,makeTextures} from './fx.js';
 import {Sky,skyReady} from './sky.js';
@@ -11,7 +12,7 @@ import {Post} from './post.js';
 const PI=Math.PI,still=typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function dispose(root){
  const objs=new Set();
- root.traverse(m=>{if(m.geometry)objs.add(m.geometry);for(const x of [m.material].flat())if(x){objs.add(x);for(const v of Object.values(x))if(v?.isTexture&&!v.keep)objs.add(v)}if(m.isInstancedMesh)objs.add(m);m.shadow?.dispose?.()});
+ root.traverse(m=>{if(m.geometry&&!m.geometry.keep)objs.add(m.geometry);for(const x of [m.material].flat())if(x){objs.add(x);for(const v of Object.values(x))if(v?.isTexture&&!v.keep)objs.add(v)}if(m.isInstancedMesh)objs.add(m);m.shadow?.dispose?.()});
  objs.forEach(v=>v.dispose());
 }
 // Bake the small static parts of each car into a handful of draw calls.
@@ -38,24 +39,39 @@ function lite(car){
  car.far=on=>{if(car.isFar===on)return;car.isFar=on;mesh.material=on?solid:only;for(const o of near)if(o!==car.stop&&!o.userData.shade)o.layers.mask=on?0:2,o.traverse(q=>q.layers.mask=on?0:2)};
  car.spare=[solid,only];return car;
 }
-export function vehicle(car,ghost=false){return formula(car,bake,ghost)}
+export function vehicle(car,ghost=false){return hasModel()?realCar(car,{ghost,hero:car.human!==false}):formula(car,bake,ghost)}
 
 // Swap in the plain canvas renderer once if this device has no usable GPU.
 export async function raceRenderer(renderer){
  if(renderer instanceof Renderer&&renderer.fallback){const {CanvasRenderer,assetsReady}=await import('./software.js');await assetsReady;return new CanvasRenderer()}
- await skyReady;return renderer;
+ await Promise.all([skyReady,modelsReady()]);return renderer;
 }
 
-const AUTO=[[1,2],[.85,2],[.72,2],[.72,1],[.6,1],[.6,0],[.5,0]]; // [resolution, effect tier], best first
+const AUTO=[[1,2],[.85,2],[.85,1],[.72,1],[.6,1],[.62,0],[.5,0],[1,-1]]; // [resolution, effect tier], best first
 export class Renderer{
  constructor(){
-  const canvas=document.createElement('canvas'),gl=canvas.getContext('webgl2',{powerPreference:'high-performance',antialias:true,alpha:true,premultipliedAlpha:true});
-  if(!gl||!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float')){this.fallback=true;return}
-  try{this.r=new T.WebGLRenderer({canvas,context:gl})}catch{this.fallback=true;return}
+  // Ask for the best context first, then for simpler ones. Some phones refuse the first request.
+  let gl,canvas;this.report='WebGL 2 is not available in this browser';
+  const phone=this.phone=typeof matchMedia!=='undefined'&&matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<900;
+  for(const opt of [{powerPreference:'high-performance',antialias:!phone},{antialias:false},{antialias:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:false}]){
+   canvas=document.createElement('canvas');try{gl=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,...opt})}catch{}if(gl)break;
+  }
+  if(!gl){this.fallback=true;return}
+  try{this.r=new T.WebGLRenderer({canvas,context:gl})}catch(e){this.fallback=true;this.report=String(e?.message||e);return}
+  // Without floating-point targets the same 3D scene is drawn straight to the screen, minus the after-effects.
+  this.hdr=!!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'));
+  const info=gl.getExtension('WEBGL_debug_renderer_info');this.gpu=String(info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'GPU').replace(/ANGLE \(|\)$/g,'').slice(0,60);this.report='';
+  this.r.debug.onShaderError=(g,p,v,f)=>{this.report='Shader: '+(g.getShaderInfoLog(f)||g.getShaderInfoLog(v)||g.getProgramInfoLog(p)||'').slice(0,160);console.error(this.report)};
   this.camera=new T.PerspectiveCamera(64,1,.3,2600);this.camera.layers.enable(1);this.camera.layers.enable(2);
-  this.r.shadowMap.type=T.PCFSoftShadowMap;this.r.info.autoReset=true;this.gear=0;this.views=[];
+  this.r.shadowMap.type=phone?T.PCFShadowMap:T.PCFSoftShadowMap;this.r.info.autoReset=true;this.gear=phone?2:0;this.views=[];
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;this.onlost?.()});
   canvas.addEventListener('webglcontextrestored',()=>{this.lost=false;this.onrestored?.()});
+ }
+ // Is there really a picture on the screen? Reads a few points straight after drawing.
+ blank(){
+  const gl=this.r.getContext(),p=new Uint8Array(4);let sum=0;
+  for(const [x,y] of [[.5,.9],[.2,.8],[.8,.7],[.5,.5],[.3,.2]]){gl.readPixels(this.width*x|0,this.height*y|0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);sum+=p[0]+p[1]+p[2]}
+  return sum<8;
  }
  clean(){
   if(this.fallback)return;
@@ -65,7 +81,7 @@ export class Renderer{
   this.scene=new T.Scene();this.cars=null;this.ghost=null;this.line=null;this.car=null;this.race=null;this.views=[];this.frame=0;
   this.r.setRenderTarget(null);this.r.setScissorTest(false);this.r.toneMapping=T.NoToneMapping;this.width=0;this.height=0;this.r.setPixelRatio(1);
   makeTextures();
-  if(!this.cubes)this.cubes=[0,1].map(()=>new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}));
+  if(!this.cubes)this.cubes=[0,1].map(()=>new T.WebGLCubeRenderTarget(128,{type:this.hdr?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}));
   U.uLive.value=this.cubes[0].texture;this.face=0;
   if(!this.cubeCam){this.cubeCam=new T.CubeCamera(.6,900,this.cubes[1]);this.cubeCam.coordinateSystem=this.r.coordinateSystem;this.cubeCam.updateCoordinateSystem()}
  }
@@ -80,9 +96,9 @@ export class Renderer{
   const shell=new T.Mesh(new T.SphereGeometry(30,24,16),new T.MeshBasicMaterial({color:'#191d26',side:T.BackSide}));room.add(shell);
   const floor=new T.Mesh(new T.PlaneGeometry(60,60),new T.MeshBasicMaterial({color:'#07080b'}));floor.rotation.x=-PI/2;floor.position.y=-.05;room.add(floor);
   panel(9,1.5,0,7,-2,9);panel(9,1.1,0,7,2.5,7);panel(1.6,7,-9,3,3,4.5,'#dbe8ff');panel(1.6,7,9,3,-3,4.5,'#ffe9d2');panel(12,.5,0,2.4,-11,5,'#ff5a4a');panel(12,1,0,3.4,11,2.2,'#a9c8ff');
-  const pm=new T.PMREMGenerator(this.r);this.studio=pm.fromScene(room,.02);pm.dispose();
+  const pm=new T.PMREMGenerator(this.r);this.studio=this.hdr?pm.fromScene(room,.02):null;pm.dispose();
   this.cubeCam.position.set(0,.7,0);this.shootCube(room,6,this.cubes[1]);this.cubes.reverse();U.uLive.value=this.cubes[0].texture;dispose(room);
-  U.uKeep.value=1;U.uMirror.value=on.mirror.value;this.scene.environment=this.studio.texture;
+  U.uKeep.value=1;U.uMirror.value=on.mirror.value;this.scene.environment=this.studio?.texture||null;if(!this.studio)this.scene.add(new T.HemisphereLight('#fff','#556',3));
   const key=new T.DirectionalLight('#fff6ec',1.7);key.position.set(4,8,5);this.scene.add(key);
   this.car=vehicle(c);this.scene.add(this.car);
   const disc=new T.Mesh(new T.CircleGeometry(4.4,64),new T.MeshStandardMaterial({color:'#0d0f14',roughness:.38,metalness:.3,transparent:true}));disc.rotation.x=-PI/2;disc.material.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vD;').replace('#include <begin_vertex>','#include <begin_vertex>\nvD=position.xy;');s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vD;').replace('#include <dithering_fragment>','float a=1.-smoothstep(2.,4.3,length(vD));gl_FragColor.a=a*.85;')};this.scene.add(disc);
@@ -98,23 +114,23 @@ export class Renderer{
  // ---- Race
  prepare(el,race){
   this.clean();this.race=race;this.el=el;el.replaceChildren(this.r.domElement);this.r.domElement.style.cssText='';
-  U.uKeep.value=0;U.uMirror.value=0;this.mirrored=false;const {scene}=this,id=race.track.id;
-  this.sky=new Sky(this.r,id);const s=this.sky.info;U.uSunDir.value.copy(s.dir);U.uDamp.value=[.05,.62,0][id];
-  scene.environment=this.sky.env.texture;scene.fog=new T.FogExp2(s.fog,s.density);scene.add(this.sky.mesh);
-  scene.add(new T.HemisphereLight(s.zenith,['#8a7a5c','#6e7a62','#9a7560'][id],[1.1,1.2,3][id]));
+  U.uKeep.value=0;U.uMirror.value=0;this.mirrored=false;const {scene}=this,K=race.track.look;
+  this.sky=new Sky(this.r,K.sky,this.phone,this.hdr);const s=this.sky.info;U.uSunDir.value.copy(s.dir);U.uDamp.value=K.damp;
+  scene.environment=this.sky.env?.texture||null;if(!this.sky.env)scene.add(new T.AmbientLight(s.mid,1.6));scene.fog=new T.FogExp2(s.fog,s.density);scene.add(this.sky.mesh);
+  scene.add(new T.HemisphereLight(s.fill||s.zenith,K.ground,K.hemi));
   // The same sun three times: one light per shadow cascade. Only the first one is counted by the shaders.
   this.suns=[0,1,2].map(i=>{const l=new T.DirectionalLight(s.sun,s.power);l.castShadow=true;l.shadow.autoUpdate=false;l.shadow.bias=[-.0004,-.0007,-.0014][i];l.shadow.normalBias=[.03,.07,.22][i];l.shadow.radius=[1.35,1.1,1][i];scene.add(l,l.target);return l});
   this.r.shadowMap.enabled=true;this.r.shadowMap.autoUpdate=false;
-  this.circuit=buildCircuit(race.track);scene.add(this.circuit.root);
+  this.circuit=buildCircuit(race.track,this.phone);scene.add(this.circuit.root);
   this.reach=[];this.circuit.detail.traverse(o=>{if(o.userData.reach)this.reach.push(o)});
   this.pools=puddles(race.track);
-  this.cars=race.cars.map(c=>{const o=lite(vehicle(c));o.traverse(m=>m.layers.set(1));o.far(false);scene.add(o);return o});
+  this.cars=race.cars.map(c=>{const v=vehicle(c),o=v.spare?v:lite(v);o.traverse(m=>m.layers.set(1));o.far(false);scene.add(o);return o});
   if(race.trial){this.ghost=vehicle({color:1,num:0},true);this.ghost.traverse(m=>m.layers.set(1));scene.add(this.ghost)}
   const arrow=document.createElement('canvas');arrow.width=64;arrow.height=128;const c=arrow.getContext('2d');if(c){c.fillStyle='#fff';c.beginPath();c.moveTo(32,8);c.lineTo(60,62);c.lineTo(60,112);c.lineTo(32,60);c.lineTo(4,112);c.lineTo(4,62);c.closePath();c.fill()}
   const line=this.line=new T.InstancedMesh(new T.PlaneGeometry(1.05,1.9),new T.MeshBasicMaterial({map:new T.CanvasTexture(arrow),transparent:true,opacity:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),34*race.players);
   line.frustumCulled=false;line.layers.set(1);line.renderOrder=2;for(let i=0;i<line.count;i++)line.setColorAt(i,new T.Color());scene.add(line);
   this.obj=new T.Object3D();this.tint=new T.Color();
-  this.particles=new Particles(s);this.ripples=new Ripples();this.post||=new Post(this.r);
+  this.particles=new Particles(s);this.ripples=new Ripples();if(this.hdr)this.post||=new Post(this.r);
   this.views=race.humans.map(()=>({fresh:true,prev:new T.Matrix4(),dist:7.25,yaw:0,lat:0,trauma:0,fov:62}));
   scene.traverse(o=>{if(!o.isDirectionalLight)o.updateMatrix()});scene.updateMatrixWorld(true);
   this.tags=null;
@@ -128,13 +144,18 @@ export class Renderer{
   this.draw(0);step(.6);await new Promise(r=>setTimeout(r,0));
   this.scene.traverse(o=>{o.frustumCulled=o.userData.fc});
   for(let i=0;i<8;i++)this.draw(1/60);
+  if(this.hdr&&this.blank()){
+   // The picture came out black: this device cannot really use the after-effects, so switch to the simple route for good.
+   console.warn('Switching to direct drawing');this.report='After-effects are not supported here';this.hdr=false;this.cubes=null;this.post?.free();this.post=null;
+   const {el,race}=this;this.prepare(el,race);for(let i=0;i<2;i++)this.draw(1/60);
+  }
   this.particles.list=[];step(1);this.views.forEach(v=>v.fresh=true);await new Promise(r=>setTimeout(r,0));
  }
  place(obj,s,d,yaw,lean=0,dive=0){
   const p=this.race.track.sample(s,d);
   obj.position.set(p.x,p.y+.004,p.z);obj.rotation.set(Math.atan(p.dy)+dive,-p.angle-yaw,lean,'YXZ');
  }
- allowed(k){return on[k].value&&!LEVELS[this.tier].off.includes(k)?1:0}
+ allowed(k){return on[k].value&&this.tier>=0&&!LEVELS[this.tier].off.includes(k)?1:0}
  // Lower the resolution (then effects) if the device cannot hold its frame rate, in calm steps rather than constant flicker.
  tune(dt){
   if(this.race?.cfg.quality!==1||dt<=0||dt>.2)return;
@@ -182,7 +203,7 @@ export class Renderer{
  wheel(q,z,x){return this.race.track.sample(q.s+z,q.d+x)}
  // Smoke, dust, spray, sparks and ripples from what each car is really doing.
  emit(dt){
-  const {race,particles:P,ripples:R}=this,Tk=race.track,id=Tk.id,lead=race.humans[0];
+  const {race,particles:P,ripples:R}=this,Tk=race.track,K=Tk.look,lead=race.humans[0];
   if(!P||dt<=0)return;
   const smoky=on.smoke.value,few=this.tier===0?.4:1,tick=(rate)=>Math.random()<rate*dt*few;
   const lp=Tk.sample(lead.s,lead.d);R.follow(lp.x,lp.z);
@@ -198,8 +219,8 @@ export class Renderer{
      if(near&&v>1)R.drop(w.x,w.z,.34,Math.min(.5,.1+v*.007));
      if(smoky&&v>9&&tick(12+44*Math.min(1,v/55))){const k=Math.min(1,v/55),a=fly(.45,1.2+2.6*k);P.puff(w.x,w.y+.15,w.z,a[0]-b.tz*x*3,a[1],a[2]+b.tx*x*3,{size:.16,grow:.9+.9*k,dense:.2+.42*k,life:.55,r:.8,g:.85,b:.9,drag:1.3})}
     }else if(smoky){
-     if(id===1&&rear&&v>30&&!off&&tick(v*.24)){const a=fly(.62,.5);P.puff(w.x,w.y+.2,w.z,...a,{size:.2,grow:1.2,dense:.17,life:.7,r:.8,g:.85,b:.9,drag:1.2})}
-     if(off&&rear&&v>8&&tick(26)){const a=fly(.4,.9);P.puff(w.x,w.y+.1,w.z,...a,{size:.3,grow:1.9,dense:.75,life:1.3,...(id===2?{r:.78,g:.62,b:.44}:{r:.5,g:.42,b:.3})})}
+     if(K.damp>.25&&rear&&v>30&&!off&&tick(v*.24)){const a=fly(.62,.5);P.puff(w.x,w.y+.2,w.z,...a,{size:.2,grow:1.2,dense:.17,life:.7,r:.8,g:.85,b:.9,drag:1.2})}
+     if(off&&rear&&v>8&&tick(26)){const a=fly(.4,.9);P.puff(w.x,w.y+.1,w.z,...a,{size:.3,grow:1.9,dense:.75,life:1.3,r:K.dust[0],g:K.dust[1],b:K.dust[2]})}
      const lock=c.brake>.72&&v>24&&!rear&&!off?(c.brake-.6)*v*.35:0,slide=rear&&!off?(c.slip||0)*v*.9:0,launch=rear&&race.t<2.6&&c.s<60&&c.gas>.7&&v<24&&!off?34:0;
      if(tick(Math.min(42,lock+slide+launch))){const a=fly(.28,.5);P.puff(w.x,w.y+.12,w.z,...a,{size:.24,grow:launch?2.1:1.6,dense:launch?.85:.62,life:launch?1.9:1.3,r:.86,g:.86,b:.88})}
     }
@@ -210,7 +231,7 @@ export class Renderer{
    }
   }
   P.update(dt);
-  if(on.ripples.value){this.r.setScissorTest(false);R.step(this.r,dt)}
+  if(on.ripples.value&&this.hdr){this.r.setScissorTest(false);R.step(this.r,dt)}
  }
  look(c,V,w,h,dt){
   const {race,camera:cam}=this,Tk=race.track,q=race.view(c),v=c.v,mode=c.back?3:c.cam,chase=mode===0,wide=w/h;
@@ -243,7 +264,7 @@ export class Renderer{
   const rumble=motion*(Math.abs(q.d)>9.4?Math.min(v*.0011,.045):Math.abs(q.d)>8.05?Math.min(v*.0006,.026):v*v*2.2e-7),hit=motion*V.trauma**2*.13;
   const field=chase?Math.max(48,60-6*(wide-1.6)):67;V.fov=ease(V.fov,clamp(field+3+motion*(v*.07-3+(c.boost?2.8:0)),41,88),4);
   cam.fov=V.fov;cam.aspect=wide;cam.near=chase||c.back?.35:.12;cam.updateProjectionMatrix();
-  const distance=chase?(wide<1?9.6:6.9)+V.pull*.51*motion:mode===1?-.13:mode===2?-2.37:2.65,height=chase?2.42:mode===1?.87:mode===2?.68:1.16;
+  const distance=chase?(wide<1?9.6:6.9)+V.pull*.51*motion:mode===1?-.13:mode===2?-2.37:2.65,height=chase?2.42:mode===1?.9:mode===2?.68:1.16;
   const p=Tk.sample(q.s,q.d),ang=p.angle+V.yaw*(chase?.31+.11*motion:1),t=race.t,jx=(Math.sin(t*61)+Math.sin(t*37.3))*.5,jy=(Math.sin(t*73.1)+Math.sin(t*47.7))*.5;
   cam.position.set(p.x-distance*Math.sin(ang),p.y+height-distance*p.dy+rumble*jy+hit*jy,p.z+distance*Math.cos(ang));
   if(chase){const back=Tk.sample(q.s-distance,q.d);cam.position.y=Math.max(cam.position.y,back.y+1.3);cam.position.x+=-p.tz*-V.lat*.18*motion;cam.position.z+=p.tx*-V.lat*.18*motion}
@@ -254,11 +275,20 @@ export class Renderer{
   V.roll=ease(V.roll||0,clamp(p.k*v*v*.0011,-.045,.045),6);cam.rotateZ(V.roll*motion*.8+hit*jx*.12);cam.updateMatrixWorld();
   return {q,p,mode,chase};
  }
+ label(idx,c,q,cam){
+  const {race}=this,Tk=race.track;
+   if(idx===0&&race.owned){
+   this.tags=[];
+   for(const o of race.cars){if(!o.human||o===c||o.gone)continue;const g=race.delta(o.s-q.s);if(Math.abs(g)>150||c.back)continue;const a=race.view(o),e=Tk.sample(a.s,a.d),v=new T.Vector3(e.x,e.y+1.75,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1)this.tags.push({id:o.id,x:v.x*.5+.5,y:.5-v.y*.5,far})}
+  }
+ }
  draw(dt=0){
   const {scene,race,camera:cam,r,cars}=this;if(this.lost||!race||!cars)return;
   const Tk=race.track,quality=race.cfg.quality,auto=AUTO[this.gear];
-  this.tier=quality===0?0:quality===2?2:auto[1];const L=LEVELS[this.tier],scale=quality===1?auto[0]*(auto[1]===0?.9:1):L.scale;
-  const el=r.domElement;this.size(el.clientWidth||innerWidth,el.clientHeight||innerHeight,quality===2?2:quality===0?1:1.5);
+  this.tier=quality===0?0:quality===2?2:auto[1];if(!this.hdr)this.tier=-1;
+  const direct=this.tier<0,phone=this.phone,base=LEVELS[Math.max(0,this.tier)],L=phone?{...base,samples:Math.min(base.samples,2),shadow:Math.min(base.shadow,1024),faces:this.tier===2?1:0,far:Math.min(base.far,320)}:base,scale=quality===1?auto[0]:L.scale;
+  U.uKeep.value=direct?1:0;
+  const el=r.domElement;this.size(el.clientWidth||innerWidth,el.clientHeight||innerHeight,quality===2?2:quality===0?phone?1.25:1:direct?1.25:1.5);
   const w=this.width,h=Math.floor(this.height/race.players);
   this.frame++;U.uTime.value+=dt;scene.fog.density=this.sky.info.density;
   this.suns.forEach((l,i)=>{l.castShadow=!!on.shadows.value;l.visible=i===0||!!on.shadows.value});
@@ -276,7 +306,7 @@ export class Renderer{
    const c=race.humans[idx],V=this.views[idx],{q,p,mode,chase}=this.look(c,V,w,h,dt);
    const motion=still?0:[0,.57,1][race.cfg.motion??1];
    cars.forEach((m,i)=>{
-    const o=race.cars[i],gap=race.delta(o.s-q.s),own=o===c;m.cockpit(own&&mode===1,o);
+    const o=race.cars[i],gap=race.delta(o.s-q.s),own=o===c;if(own)o.rev=rpm(o);m.cockpit(own&&mode===1,o,race);
     m.far(!own&&Math.abs(gap)>(this.tier===0?26:48));
     m.visible=!o.gone&&(own?mode===0||mode===1||race.replay&&mode>=3:Math.abs(gap)<L.far)&&!(o.soft>0&&!own&&U.uTime.value*10%1<.4);
    });
@@ -299,12 +329,17 @@ export class Renderer{
    U.uMirror.value=on.mirror.value&&this.mirrored&&L.faces?1:0;
    this.sky.mesh.position.copy(cam.position);
    this.cascades(cam,L.shadow);r.shadowMap.needsUpdate=!!on.shadows.value;
+   if(direct){
+    // Simple route: the whole scene in one pass, tone mapped by three.js.
+    r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=this.sky.info.exposure*1.25;r.setRenderTarget(null);const y=idx===0?this.height-h:0;r.setViewport(0,y,w,h);r.setScissor(0,y,w,h);r.setScissorTest(race.players>1);r.setClearColor(0,1);r.render(scene,cam);r.setScissorTest(false);r.setViewport(0,0,w,this.height);r.toneMapping=T.NoToneMapping;
+    V.fresh=false;this.label(idx,c,q,cam);continue;
+   }
    const P=this.post,rw=Math.max(2,Math.round(w*scale)),rh=Math.max(2,Math.round(h*scale));P.size(rw,rh,L.samples);
    r.setRenderTarget(P.main);r.setClearColor(0,1);r.clear();r.render(scene,cam);
    P.r.autoClear=false;
    const vp=new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse),inv=vp.clone().invert(),u=P.finalMat.uniforms;
    if(V.fresh)V.prev.copy(vp);
-   const smoke=on.smoke.value&&this.particles.list.length;
+   const smoke=on.smoke.value&&this.particles&&this.particles.list.length;
    if(smoke){this.particles.fill(cam);const s=this.particles.uniforms;s.tDepth.value=P.main.depthTexture;s.uRes.value.set(P.smoke.width,P.smoke.height);r.setRenderTarget(P.smoke);r.setClearColor(0,0);r.clear();r.render(this.particles.scene,cam)}
    P.bloom();
    const sv=U.uSunDir.value.clone().multiplyScalar(1000).add(cam.position).project(cam),facing=U.uSunDir.value.dot(new T.Vector3(0,0,-1).transformDirection(cam.matrixWorld));
@@ -317,12 +352,9 @@ export class Renderer{
    }
    u.tScene.value=P.main.texture;u.tDepth.value=P.main.depthTexture;u.tSmoke.value=P.smoke.texture;u.tRays.value=P.rays.texture;u.tB1.value=P.b1[0].texture;u.tB2.value=P.b2[0].texture;
    u.uInv.value.copy(inv);u.uPrev.value.copy(V.prev);u.uCam.value.copy(cam.position);u.uAspect.value=w/h;u.uSunC.value.set(this.sky.info.sun).multiplyScalar(1.0);
-   u.uMotion.value=motion;u.uSmoke.value=smoke?1:0;u.uRays.value=rays>0?1:0;u.uBlur.value=this.allowed('blur')&&motion&&dt>0&&dt<.09&&!V.fresh?clamp(.006/dt,0,1)*Math.sqrt(motion):0;u.uHot.value=motion&&this.allowed('haze')?[.7,.12,1.25][Tk.id]:0;u.uGround.value=p.y;u.uExp.value=this.sky.info.exposure;u.uPx.value.set(1/rw,1/rh);u.uSharp.value=scale<.99?.35:.16;
+   u.uMotion.value=motion;u.uSmoke.value=smoke?1:0;u.uRays.value=rays>0?1:0;u.uBlur.value=this.allowed('blur')&&motion&&dt>0&&dt<.09&&!V.fresh?clamp(.006/dt,0,1)*Math.sqrt(motion):0;u.uHot.value=motion&&this.allowed('haze')?Tk.look.heat*.6:0;u.uGround.value=p.y;u.uExp.value=this.sky.info.exposure;u.uPx.value.set(1/rw,1/rh);u.uSharp.value=scale<.99?.35:.16;
    P.quad.material=P.finalMat;r.setRenderTarget(null);r.setViewport(0,idx===0?this.height-h:0,w,h);r.setScissor(0,idx===0?this.height-h:0,w,h);r.setScissorTest(race.players>1);r.render(P.scene,P.cam);r.setScissorTest(false);r.setViewport(0,0,w,this.height);
-   if(idx===0&&race.owned){
-    this.tags=[];
-    for(const o of race.cars){if(!o.human||o===c||o.gone)continue;const g=race.delta(o.s-q.s);if(Math.abs(g)>150||c.back)continue;const a=race.view(o),e=Tk.sample(a.s,a.d),v=new T.Vector3(e.x,e.y+1.75,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1)this.tags.push({id:o.id,x:v.x*.5+.5,y:.5-v.y*.5,far})}
-   }
+   this.label(idx,c,q,cam);
    r.autoClear=true;V.prev.copy(vp);V.fresh=false;
   }
  }

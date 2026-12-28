@@ -1,12 +1,13 @@
 import {tracks,Race,mod,clamp,colours,fmt,rpm} from './simulation.js';
 import {TouchInput,isTouchScreen,displayMode,blockSelection,installDisplay} from './mobile.js';
-import {Net,applyState,cleanOptions,findRoom,MAX_PLAYERS} from './net.js';
+import {Net,applyState,cleanOptions,findRoom,findServer,MAX_PLAYERS} from './net.js';
 import {Showroom} from './showroom.js';
 import {Renderer,raceRenderer} from './world.js';
 import {ic,mapSVG} from './icons.js';
 import {ReplayTape,ReplayPlayer} from './replay.js';
 import {HUD,Sound} from './telemetry.js';
 import {EFFECTS,on} from './fx.js';
+import {modelsReady} from './carmodel.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const area=$('#screen'),head=$('#utility'),foot=$('#footer'),ui=$('#interface'),game=$('#game');
@@ -15,6 +16,7 @@ const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replace
 let db;
 try{db=JSON.parse(localStorage.getItem('apexGP1'))}catch{}
 const cfg={track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,motion:1,radar:1,fx:{},...db?.cfg};
+if(!tracks[cfg.track])cfg.track=0;
 if(!cfg.fx||typeof cfg.fx!=='object')cfg.fx={};
 for(const [k] of EFFECTS)on[k].value=cfg.fx[k]===0?0:1;
 let drivers=db?.drivers||[{name:'Driver 01',color:0,num:7},{name:'Driver 02',color:1,num:21}];
@@ -32,6 +34,8 @@ let tape,playback;
 let renderer,studio,race,hud,angle=2.21,drag=0,dragging=false,spinning=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const audio=new Sound(cfg);
 let menuPad=false,paused=false;
+let filter='all',trackFrom='setup',shareable=false,modelsIn=false;
+const invite=/^#join-([a-z]{4})$/i.exec(location.hash)?.[1]?.toUpperCase()||'';
 let net,online=false,netError='',finishedAt=0,resultsKey='',openRooms=[],wait='';
 const me=()=>({name:driver(0).name,color:driver(0).color,num:driver(0).num});
 const roomOptions=()=>cleanOptions({track:cfg.track,laps:cfg.laps,ai:cfg.ai,skill:cfg.skill,open:cfg.open});
@@ -39,12 +43,13 @@ function lobby(){
  const room=net?.room;
  if(!room){
   const rooms=openRooms.length?'<div class="label" style="margin:1.1em 0 .5em;font-weight:700">Open rooms</div><div class="rows">'+openRooms.map(o=>'<button class="nav row" data-do="joinroom" data-code="'+escape(o.code)+'"><span><b>'+escape(o.code)+'</b> &nbsp; '+escape(o.host)+'</span><span class="value">'+tracks[o.track].name+' &nbsp; '+o.n+' / '+MAX_PLAYERS+'</span></button>').join('')+'</div>':'';
-  return pane('Online race','Race real people','<p class="tip">Everyone drives on their own screen, up to '+MAX_PLAYERS+' drivers plus AI. Quick match puts you in an open room, or makes one.</p>'+primary('quick','Quick match','users')+'<div class="rows" style="margin-top:1em"><label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD"></label>'+action('join','Join with code')+action('create','Create a room')+'</div>'+rooms+(wait?'<p class="tip busy" role="status">'+escape(wait)+'</p>':'')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':''));
+  return pane('Online race','Race real people','<p class="tip lead">Play with friends anywhere on the internet, up to '+MAX_PLAYERS+' drivers plus AI. Everyone uses their own phone or computer.</p>'+primary('create','Create a room','users')+'<div class="rows" style="margin-top:1em">'+action('quick','Quick match <span class="value">Join anyone waiting '+ic('next')+'</span>')+'<label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"></label>'+action('join','Join with code '+ic('next'))+'</div>'+rooms+(wait?'<p class="tip busy" role="status">'+escape(wait)+'</p>':'')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':''));
  }
  const o=room.opts;
  const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line'+(i===room.you?' mine':'')+'" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
- const setup=room.host?rows(['track','laps','ai',...(o.ai?['skill']:[]),'open']):'<p class="tip">'+tracks[o.track].name+' &nbsp; / &nbsp; '+o.laps+' laps &nbsp; / &nbsp; '+o.ai+' AI</p>';
- return pane('Share this code','Room '+escape(room.code),list+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code, or start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
+ const setup=room.host?rows(['track','laps','ai',...(o.ai?['skill']:[]),'open']):'<div class="rows"><div class="row trackrow">'+trackLine(tracks[o.track])+'</div></div><p class="tip">'+o.laps+(o.laps===1?' lap':' laps')+' &nbsp; / &nbsp; '+o.ai+' AI</p>';
+ const ask=shareable?'<button class="nav row invite" data-do="invite"><b>Invite friends</b><span class="value">Send link '+ic('next')+'</span></button>':'<p class="tip lead">Share this page with your friends, then tell them the code.</p>';
+ return pane('Share this code','Room '+escape(room.code),ask+list+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code, or start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
 }
 const askRooms=()=>{if(page==='online'&&!net?.room&&net?.link)net.send({t:'list'})};
 function onNet(m){
@@ -60,17 +65,31 @@ function onNet(m){
  else if(m.t==='resumed'){toast('Reconnected');if(online&&race){const mine=race.humans[0].id;race.owned=new Set(race.cars.filter(c=>c.id===mine||m.host&&!c.human).map(c=>c.id))}}
  else if(m.t==='host'){if(online&&race){for(const c of race.cars)if(!c.human){race.owned.add(c.id);c.err=null;c.aim=c.d}}if(net.room)net.room.host=true}
  else if(m.t==='unhost'){if(online&&race)race.owned=new Set([race.humans[0].id]);if(net.room)net.room.host=false}
+ else if(m.t==='hostgone'){
+  // The host's browser ran this room. Keep the race going against the AI instead of throwing everyone out.
+  wait='';netError='The host closed the room.';
+  if(online&&race&&page!=='results'){for(const c of race.cars)if(c!==race.humans[0]){if(c.human)c.gone=true;else{race.owned.add(c.id);c.err=null;c.aim=c.d}}toast('The host left. You are racing the AI now.')}
+  else if(online){home();toast('The host closed the room')}else if(page==='online')show('online',0);
+ }
  else if(m.t==='closed'){
-  wait='';netError='Could not reach a room server. Run node start.mjs --lan and open the address it prints, or use the shared online page.';
+  wait='';netError='Could not reach the room. Check your connection and try again.';
   if(online){home();toast('Connection to the room was lost')}else if(page==='online')show('online',0);
  }
 }
 function connect(first,text='Connecting…'){netError='';wait=text;net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
+const inviteLink=()=>location.origin+location.pathname+'#join-'+net.room.code;
+async function sendInvite(){
+ const url=inviteLink(),text='Race me in Apex GP. Room code '+net.room.code;
+ try{if(navigator.share&&isTouchScreen()){await navigator.share({title:'Apex GP',text,url});return}}catch(e){if(e?.name==='AbortError')return}
+ try{await navigator.clipboard.writeText(url);toast('Invite link copied. Send it to your friends.')}catch{toast('Room code: '+net.room.code)}
+}
+// A link can be shared unless the game runs inside an artifact, or only this computer can open the address.
+Promise.all([findRoom(),findServer()]).then(([room])=>{shareable=!room&&/^https?:$/.test(location.protocol)&&!/^(localhost|127\.|\[::1)/.test(location.host);if(page==='online')show('online',focus)});
 function endRace(){tape=null;paused=false;online=false;finishedAt=0;game.hidden=true;game.className='';$('#art').hidden=false;audio.silence();race=null;clearInputs()}
 const touchMode=()=>displayMode(cfg.touch,isTouchScreen());
 const light=text=>'<div class="eyebrow"><i class="stripes"></i>'+text+'</div>';
 const pane=(s,title,contents,cl='')=>'<section class="pane '+cl+'">'+light(s)+'<h1>'+title+'</h1>'+contents+'</section>';
-const locationLabel=t=>'<div class="location"><span class="flag '+t.iso+'"></span>'+t.country+' <i></i> '+(t.L/1000).toFixed(2)+' km</div>';
+const locationLabel=t=>'<div class="location"><span class="flag '+t.iso+'"></span>'+t.country+' <i></i> '+t.km.toFixed(1)+' km</div>';
 const iconBtn=(id,name,icon)=>'<button class="icon" data-do="'+id+'" aria-label="'+name+'" title="'+name+'">'+ic(icon)+'</button>';
 const key=k=>'<kbd>'+k+'</kbd>';
 const primary=(id,txt,ico='race')=>'<button class="primary nav" data-do="'+id+'"><span>'+ic(ico)+'<b>'+txt+'</b></span></button>';
@@ -78,12 +97,19 @@ const choices={
  track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,10]],skill:['AI difficulty',['Rookie','Sport','Expert','Elite']],ai:['AI opponents',[0,3,5,7,9]],
  motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],touch:['Touch controls',['Auto','Gestures','Buttons','Off']],slot:['Active driver',[]]
 };
+const trackLine=t=>mapSVG(t)+'<span class="what"><b>'+t.name+'</b>'+locationLabel(t)+'</span>';
 function row(k){
+ if(k==='track')return '<button class="nav row trackrow" data-do="tracks">'+trackLine(tracks[page==='online'&&net?.room?net.room.opts.track:cfg.track])+'<span class="value">Change '+ic('next')+'</span></button>';
  let [name,list]=choices[k],val=k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
  return '<button class="nav row" data-do="choice" data-key="'+k+'">'+name+'<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+val+'<span>'+ic('next')+'</span></span></button>';
 }
 const rows=arr=>'<div class="rows">'+arr.map(row).join('')+'</div>';
 const action=(id,label)=>'<button class="nav row" data-do="'+id+'">'+label+'</button>';
+function engineLine(){
+ const x=renderer;if(!x)return '3D details appear here after your first race or garage visit.';
+ if(!x.gpu)return 'Simple 2D view in use. '+escape(x.report||'')+' Update your browser, or turn on hardware acceleration, for full 3D.';
+ return 'Full 3D on '+escape(x.gpu)+(x.hdr?'':', simple mode')+(x.report?'. '+escape(x.report):'');
+}
 function footer(){
  const pad=menuPad,home=page==='home',help=page==='controls',back=page==='pause'?'Resume':page==='results'?'Main menu':'Back';
  foot.className=pad?'pad':'';
@@ -124,11 +150,14 @@ function show(pageName,index=0){
   let opts=trial?['track','laps','ghost','assist']:['track','laps','ai',...(cfg.ai?['skill']:[]),'assist'];
   const tip=touchMode()!==3?(duo?'One driver per half. ':'')+(touchMode()===1?'Drag on the left to steer. Slide up or down on the right to accelerate or brake.':'Hold the steering and pedal buttons to drive.')+' Hold ERS for boost.':duo?'Local split screen. '+escape(driver(0).name)+' uses WASD and '+escape(driver(1).name)+' uses the arrow keys. One gamepad controls Player 2.':trial?'Set a personal best and race your saved ghost on this circuit. '+assistTips[cfg.assist]:assistTips[cfg.assist];
   html=pane('Race setup',duo?'Multiplayer':modes[cfg.mode],rows(opts)+'<p class="tip">'+tip+'</p>'+primary('start',duo?'Start split screen':'Start race')+(duo?'<div class="rows" style="margin-top:.7em">'+action('online','Play online (own screens)')+'</div>':''))+
-  '<aside class="side">'+mapSVG(t,true)+locationLabel(t)+'<h2>'+t.name+'</h2><div class="sub">'+t.theme+' &nbsp; / &nbsp; '+t.time+'</div><div class="line">Best lap <span class="big-time">'+fmt(saved().time)+'</span></div></aside>';
+  '<aside class="side place '+t.look.sky+'">'+mapSVG(t,true)+locationLabel(t)+'<h2>'+t.name+'</h2><div class="sub">'+t.theme+' &nbsp; / &nbsp; '+t.time+'</div><div class="line">Best lap <span class="big-time">'+fmt(saved().time)+'</span></div></aside>';
+ }else if(page==='tracks'){
+  const kinds=[['all','All'],['day','Daytime'],['night','Night'],['street','City'],['short','Short']],city=t=>t.look.homes!=='villa',ok=t=>({all:true,night:t.look.night,day:!t.look.night,street:city(t),short:t.km<4.6})[filter];
+  html=pane(tracks.length+' circuits','Choose circuit','<div class="tabs chips">'+kinds.map(([k,n])=>'<button class="tab '+(filter===k?'chosen':'')+'" data-do="filter" data-key="'+k+'">'+n+'</button>').join('')+'</div><div class="cards">'+tracks.map((t,i)=>!ok(t)?'':'<button class="nav card '+t.look.sky+(i===cfg.track?' chosen':'')+'" data-do="pick" data-num="'+i+'">'+mapSVG(t)+'<b>'+t.name+'</b>'+locationLabel(t)+'<small>'+t.theme+(records[cfg.slot+'-'+i]?.time?' <em>'+fmt(records[cfg.slot+'-'+i].time)+'</em>':'')+'</small></button>').join('')+'</div>','wide');
  }else if(page==='online')html=lobby();
  else if(page==='controls')html=controls();
  else if(page==='settings'){
-  html=pane('Preferences','Settings',rows(['quality','motion'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','radar','camera','touch','sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens use gestures by default.','Drag on the left to steer and on the right for pedals.','Use the steering and pedal buttons.','Touch driving is hidden.'][cfg.touch]+'</p>'+primary('back','Done','settings'));
+  html=pane('Preferences','Settings',rows(['quality','motion'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','radar','camera','touch','sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens use gestures by default.','Drag on the left to steer and on the right for pedals.','Use the steering and pedal buttons.','Touch driving is hidden.'][cfg.touch]+'</p><p class="tip engine">'+engineLine()+'</p>'+primary('back','Done','settings'));
  }else if(page==='effects'){
   html=pane('Graphics','Visual effects','<p class="tip" style="margin:0 0 1em">Switch each effect on or off. Pause a race to compare them live. The Performance level, and Adaptive on slower devices, may skip some to keep the game smooth.</p><div class="rows fx">'+EFFECTS.map(([k,n,d])=>'<button class="nav row" data-do="fx" data-key="'+k+'" aria-pressed="'+!!on[k].value+'"><span>'+n+'<small>'+d+'</small></span><span class="switch"></span></button>').join('')+'</div>'+primary('back','Done','settings'),'effects');
  }else if(page==='garage'||page==='profile'){
@@ -176,7 +205,7 @@ function garage(){
  const el=$('#showcar'),c=drivers[editor];
  if(!renderer)renderer=new Renderer();
  if(renderer.fallback){studio=new Showroom(el,c);studio.spin(angle)}
- else {renderer.garage(el,c);studio=renderer}
+ else {renderer.garage(el,c);studio=renderer;if(!modelsIn)modelsReady().then(ok=>{modelsIn=true;if(ok&&$('#showcar')===el&&studio===renderer)renderer.garage(el,drivers[editor])})}
  dragging=false;
  el.onpointerdown=e=>{drag=e.clientX;dragging=true;el.setPointerCapture(e.pointerId);spinning=false};
  el.onpointermove=e=>{if(dragging){angle+=(e.clientX-drag)*.015;drag=e.clientX}};
@@ -186,6 +215,7 @@ function leave(){
  if(page==='race')return pause();
  if(page==='pause')return resume();
  if(page==='report')return show('results');
+ if(page==='tracks')return show(trackFrom,0);
  if(page==='effects')return show('settings',2);
  if(page==='controls'||page==='settings'||page==='profile')return show(prev,prevFocus);
  if(page==='online'){net?.close();return show('setup')}
@@ -212,7 +242,14 @@ function perform(btn,dir=1){
  if(a==='mode'){
   if(n===3){editor=cfg.slot;show('garage',editor)}
   else{cfg.mode=n;if(n===0&&!cfg.ai)cfg.ai=7;save();show('setup')}
- }else if(a==='circuits'){cfg.mode=0;if(!cfg.ai)cfg.ai=7;show('setup')}
+ }else if(a==='tracks'||a==='circuits'){
+  if(page==='online'&&!net?.room?.host)return;
+  if(a==='circuits'){cfg.mode=0;if(!cfg.ai)cfg.ai=7}
+  trackFrom=page==='online'?'online':'setup';filter='all';show('tracks',cfg.track);$$('.nav')[cfg.track]?.scrollIntoView({block:'center'});
+ }
+ else if(a==='filter'){filter=btn.dataset.key;show('tracks',0)}
+ else if(a==='pick'){cfg.track=n;save();if(trackFrom==='online')net?.send({t:'options',...roomOptions()});show(trackFrom,0)}
+ else if(a==='invite')sendInvite();
  else if(a==='select')perform($$('.nav')[focus]);
  else if(a==='back')leave();
  else if(a==='choice'){change(btn.dataset.key,dir);if(page==='online')net?.send({t:'options',...roomOptions()})}
@@ -324,7 +361,8 @@ window.addEventListener('keydown',e=>{
  if(k==='KeyG')openPanel('settings');
 });
 window.addEventListener('keyup',e=>{keys[e.code]=false});
-window.addEventListener('blur',()=>{if(playback&&playback.play)playback.action('play');clearInputs();if(page==='race')pause()});
+// Phones report a lost focus for harmless things (turning, the full screen hint), so only computers pause on it.
+window.addEventListener('blur',()=>{if(isTouchScreen()&&!document.hidden)return;if(playback&&playback.play)playback.action('play');clearInputs();if(page==='race')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&page==='race')pause()});
 game.addEventListener('click',e=>{
  if(page==='race'&&e.target.closest('[data-game="full"]'))fullscreen();
@@ -456,9 +494,9 @@ function raceButtons(){
   for(const [i,c] of race.humans.entries()){
    const hold=(a,txt,icon)=>btn(a,txt,icon,true,i);
    const pad=document.createElement('div');pad.className='touch'+(race.duo&&i===0?' upper':'');
-   const wheel=mode===1?'<div class="steering-rail"><i></i><span>Drag to steer</span></div>':hold('left','Left','prev')+hold('right','Right','next');
+   const wheel=mode===1?'<div class="steering-rail"><i></i><span>Slide to steer</span></div>':hold('left','Left','prev')+hold('right','Right','next');
    const shifter=race.cfg.manual?'<div class="shifter">'+btn('down','−',null,false,i)+btn('up','+',null,false,i)+'</div>':'';
-   pad.innerHTML='<div>'+wheel+'</div>'+shifter+'<div>'+hold('boost','ERS')+hold('brake','BRK')+hold('gas','GAS')+'</div>';
+   pad.innerHTML='<div>'+wheel+'</div>'+shifter+'<div>'+hold('boost','ERS')+hold('brake','Brake')+hold('gas','Gas')+'</div>';
    game.append(pad);
   }
  }
@@ -467,9 +505,10 @@ function raceButtons(){
 const loading=document.createElement('div');loading.id='loading';loading.hidden=true;document.body.append(loading);
 function progress(track,p){
  if(!track){loading.classList.add('out');setTimeout(()=>{loading.hidden=true;loading.classList.remove('out')},260);return}
- if(loading.hidden){loading.hidden=false;loading.innerHTML=mapSVG(track,true)+'<h2 class="sport">'+track.name+'</h2>'+locationLabel(track)+'<div class="bar"><i></i></div>'}
+ if(loading.hidden){loading.hidden=false;loading.innerHTML=mapSVG(track,true)+'<h2 class="sport">'+track.name+'</h2>'+locationLabel(track)+'<div class="bar"><i></i></div><p>'+tips[Math.random()*tips.length|0]+'</p>'}
  loading.querySelector('i').style.width=p*100+'%';
 }
+const tips=['Brake in a straight line, then turn.','The line on the road turns red where you should brake.','Follow another car closely to gain speed in its slipstream.','Braking recharges your ERS boost.','Tap the camera button for the cockpit view with a live steering wheel.'];
 const breathe=()=>new Promise(r=>setTimeout(r,30));
 // Builds the circuit and compiles its shaders behind a loading screen, so the race itself starts without a hitch.
 async function enter(next){
@@ -609,4 +648,16 @@ function loop(now){
    studio.spin(angle);stamp=now;
  }else if(page==='online'&&now>roomsAt+2000){roomsAt=now;askRooms()}
 }
+// Turning a phone, or the address bar sliding away, changes the picture size. Draw again at once, also while paused, so the screen never stays black.
+let redrawAt=0;
+function redraw(){
+ const go=()=>{if(race&&!busy&&!playback&&page!=='race')try{renderer.draw(0)}catch{}};
+ clearTimeout(redrawAt);requestAnimationFrame(go);redrawAt=setTimeout(go,260);
+}
+for(const e of ['resize','orientationchange','pageshow'])window.addEventListener(e,redraw);
+for(const e of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(e,redraw);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastFrame=performance.now();redraw()}});
+const joinRoom=code=>{show('online');connect({t:'join',code,...me()},'Joining room '+code+'…')};
 show('home');requestAnimationFrame(loop);
+if(invite){try{history.replaceState(null,'',location.pathname+location.search)}catch{}joinRoom(invite)}
+window.addEventListener('hashchange',()=>{const c=/^#join-([a-z]{4})$/i.exec(location.hash)?.[1];if(c&&!race)joinRoom(c.toUpperCase())});

@@ -66,12 +66,20 @@ const put=(s,part,at,code,before=false)=>{const tag='#include <'+at+'>';if(!s[pa
 const SHARP='gl_FragColor.a = uKeep;';
 
 // ---- Clear coat, metal flakes and live reflections.
-export function carPaint(colour,own){
+export function carPaint(colour,accent=null){
  const m=new T.MeshPhysicalMaterial({color:colour,metalness:.28,roughness:.42,clearcoat:1,clearcoatRoughness:.045,side:T.DoubleSide});
- return patch(m,'paint',s=>{
-  s.uniforms.uCoat=on.coat;s.uniforms.uMirror=U.uMirror;
+ return patch(m,'paint'+!!accent,s=>{
+  if(accent)put(s,'fragmentShader','color_fragment',`{
+   // Livery drawn from the shape of the car: dark floor line, two slashes on the side, a tipped nose and wing ends.
+   float w=max(fwidth(vCar.z)+fwidth(vCar.y),.002),slash=vCar.z-vCar.y*1.15,side=smoothstep(.2,.24,abs(vCar.x));
+   float bar=smoothstep(.3-w,.3+w,slash)*(1.-smoothstep(.39-w,.39+w,slash))+smoothstep(.45-w,.45+w,slash)*(1.-smoothstep(.48-w,.48+w,slash));
+   diffuseColor.rgb=mix(diffuseColor.rgb,uAccent,saturate(bar)*side);
+   float dark=1.-smoothstep(.235-w,.235+w,vCar.y+.05*sin(vCar.z*1.3));
+   dark=max(dark,step(vCar.z,-2.62));dark=max(dark,step(1.98,vCar.z)*step(vCar.y,.7));
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.015,.018),dark);}`);
+  s.uniforms.uCoat=on.coat;s.uniforms.uMirror=U.uMirror;s.uniforms.uAccent={value:new T.Color(accent||'#fff')};
   put(s,'vertexShader','common','varying vec3 vCar;');put(s,'vertexShader','begin_vertex','vCar=position;');
-  put(s,'fragmentShader','common','varying vec3 vCar;uniform samplerCube uLive;uniform float uCoat,uMirror;float fh(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}');
+  put(s,'fragmentShader','common','varying vec3 vCar;uniform vec3 uAccent;uniform samplerCube uLive;uniform float uCoat,uMirror;float fh(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}');
   put(s,'fragmentShader','normal_fragment_maps',`
    vec3 fw=fwidth(vCar)*620.;float fade=uCoat*(1.-smoothstep(.7,2.6,max(fw.x,max(fw.y,fw.z))));
    if(fade>.01){vec3 cell=floor(vCar*620.);vec3 r=vec3(fh(cell),fh(cell+7.),fh(cell+19.))-.5;normal=normalize(normal+r*.2*fade);}`);

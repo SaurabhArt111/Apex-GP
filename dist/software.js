@@ -91,7 +91,7 @@ export class CanvasRenderer{
    }
  }
  view(ctx,w,h,car){
-  const r=this.race,tr=r.track,id=tr.id,back=car.back,sign=back?-1:1,chase=car.cam===0&&!back;
+  const r=this.race,tr=r.track,id=tr.look.dry||tr.look.night?2:tr.look.sky==='golden'?0:1,back=car.back,sign=back?-1:1,chase=car.cam===0&&!back;
   const motion=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches?0:[0,.57,1][r.cfg.motion??1];
   const s=car.s,base=tr.sample(s),dist=chase?8.65:back?-2:car.cam===1?-.4:-2.6;
   const focal=h*clamp(w/h*.14+.714,.76,1.13)*(car.boost?1-.05*motion:1),height=chase?3.45:back?1.23:car.cam===1?1.12:.84;

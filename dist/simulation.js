@@ -2,14 +2,8 @@ import {CatmullRomCurve3,Vector3} from './lib/three.js';
 
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(x,y,t)=>x+(y-x)*t;
 export const mod=(x,y)=>(x%y+y)%y;
-export const circuits=[
-  {name:'Costa Veloce',country:'Italy',iso:'it',theme:'Riviera',time:'Golden hour',elev:1,
-    points:[[-310,150],[-310,-190],[-291,-295],[-210,-335],[-136,-310],[-54,-176],[42,-172],[153,-254],[265,-237],[340,-143],[296,-40],[106,45],[78,120],[153,150],[290,124],[327,171],[270,269],[85,323],[-120,309],[-246,317],[-305,273],[-310,228]]},
-  {name:'Sakura Ring',country:'Japan',iso:'jp',theme:'Alpine',time:'Daylight',elev:1.5,
-   points:[[-430,166],[-430,-190],[-416,-319],[-366,-360],[-300,-321],[-218,-86],[-136,-58],[-88,-106],[-92,-237],[-34,-304],[122,-330],[364,-322],[451,-261],[463,-171],[410,-117],[170,-82],[55,10],[122,68],[332,60],[429,139],[423,263],[311,316],[138,274],[-10,323],[-112,307],[-201,170],[-250,173],[-289,301],[-366,339],[-429,286]]},
-  {name:'Solara Bay',country:'UAE',iso:'ae',theme:'Desert',time:'Dusk',elev:0.32,
-   points:[[-360,155],[-360,-269],[-328,-372],[-223,-417],[0,-406],[130,-315],[266,-323],[352,-246],[361,-128],[307,-53],[198,-6],[126,129],[194,215],[331,254],[346,326],[283,390],[129,382],[-12,306],[-211,368],[-336,326],[-360,264]]}
-];
+import {circuits,looks} from './tracks.js';
+export {circuits};
 export const colours=['#fc2629','#00cfff','#ffae13','#8058ff','#13e1ac','#fafafa','#ff5099','#99eb24'];
 export const fmt=t=>!t||!Number.isFinite(t)?'—:——.———':Math.floor(t/60)+':'+(Math.floor(t%60)+'').padStart(2,'0')+'.'+(Math.floor(t*1000%1000)+'').padStart(3,'0');
 export const gears=[0,88,125,157,191,228,266,303,352];
@@ -20,9 +14,11 @@ export function buildTrack(id){
  const L=curve.getLength(), N=Math.round(L/3), ds=L/N;
  const samples=Array.from({length:N},(_,i)=>{
    const u=i/N, {x,z}=curve.getPointAt(u),{x:tx,z:tz}=curve.getTangentAt(u);
-   let y=(1-Math.cos(2*Math.PI*u))*(5.5*Math.sin(u*4*Math.PI)+2*Math.sin(u*Math.PI*8))*data.elev;
+   // Heights come from a smooth map of the land, so two stretches of road that pass close by are always at a similar level.
+   const y=data.elev===undefined?data.hill*(Math.sin(x/231+data.points[3][0])+Math.sin(z/197+data.points[5][1])+.6*Math.sin((x+z)/133))*.62:(1-Math.cos(2*Math.PI*u))*(5.5*Math.sin(u*4*Math.PI)+2*Math.sin(u*Math.PI*8))*data.elev;
    return {x,y,z,tx,tz};
  });
+ const ground=samples[0].y;for(const p of samples)p.y-=ground;
  const at=i=>samples[mod(i,N)];
  const index=s=>mod(Math.round(s/ds),N);
  const near=s=>samples[index(s)];
@@ -47,19 +43,24 @@ export function buildTrack(id){
  };
  const xs=samples.map(p=>p.x),zs=samples.map(p=>p.z),left=Math.min(...xs),top=Math.min(...zs),w=Math.max(...xs)-left,h=Math.max(...zs)-top;
  const map=s=>{const p=near(s);return [(p.x-left)/w,(p.z-top)/h]};
- return {...data,id,L,N,ds,at,samples,near,sample,index,map,w,h};
+ return {...data,look:looks[data.look],id,L,N,ds,at,samples,near,sample,index,map,w,h};
 }
 // Standing water: fixed patches [distance, offset, half length, half width]. The road shader, spray and ripples all read this list.
 export function puddles(track){
- const list=[],every=[210,74,330][track.id];
+ const list=[],{pools:every,poolSide:edge}=track.look;
  for(let s=95,i=0;s<track.L-60;s+=every*(.7+.6*mod(Math.sin(i*12.9898)*43758.5,1)),i++){
   const a=mod(Math.sin(i*78.233+track.id)*43758.5,1),b=mod(Math.sin(i*39.425+track.id*3)*24634.6,1);
-  const side=a<.5?-1:1,wide=track.id===1?1.5+b*1.9:1.1+b*.9;
-  list.push([s,side*(track.id===1?2.4+a*4.2:5.4+b*1.4),5+b*9,wide]);
+  const side=a<.5?-1:1,wide=edge?1.1+b*.9:1.5+b*1.9;
+  list.push([s,side*(edge?5.4+b*1.4:2.4+a*4.2),5+b*9,wide]);
  }
  return list;
 }
-export const tracks=circuits.map((_,i)=>buildTrack(i));
+// A circuit is only calculated when something asks for its road, so the menu opens at once with any number of circuits.
+export const tracks=circuits.map((c,id)=>{
+ const t={...c,look:looks[c.look],id};
+ for(const k of ['L','N','ds','at','samples','near','sample','index','map','w','h'])Object.defineProperty(t,k,{configurable:true,enumerable:true,get(){const full=buildTrack(id);for(const q of ['L','N','ds','at','samples','near','sample','index','map','w','h'])Object.defineProperty(t,q,{value:full[q],enumerable:true,configurable:true});return full[k]}});
+ return t;
+});
 // Numbered corners, found from curvature: one entry at the apex of each bend.
 export function corners(track){
  const found=[];

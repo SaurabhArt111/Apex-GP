@@ -8,7 +8,7 @@ import {attachRooms} from './server/rooms.mjs';
 const types = {
   '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8',
   '.js':'text/javascript; charset=utf-8', '.webmanifest':'application/manifest+json',
-  '.webp':'image/webp', '.png':'image/png', '.svg':'image/svg+xml',
+  '.webp':'image/webp', '.bin':'application/octet-stream', '.png':'image/png', '.svg':'image/svg+xml',
   '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8'
 };
 const root = new URL('./dist/', import.meta.url);
@@ -25,6 +25,11 @@ const server = createServer(async (req,res) => {
     return;
   }
   let name = req.url.split('?')[0].slice(1) || 'index.html';
+  // Tells the game whether other devices can reach this server. If not, it uses internet rooms instead.
+  if (name === 'online.json') {
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({rooms:lan}));
+    return;
+  }
   const mime = types[extname(name)];
   if (!mime || !/^(?:lib\/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name)) {
     res.writeHead(404).end('Not found');

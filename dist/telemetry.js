@@ -81,6 +81,7 @@ export class HUD {
      const set=(el,s)=>{if(el._data!==s){el._data=s;el.innerHTML=s}};
      const cur=c.finish?c.last:Math.max(0,r.t-c.lapStart);this.timing(h,c,cur);
      h.box.classList.toggle('hit',c.flash>0);
+     if(!i)h.box.closest('#game')?.classList.toggle('cockpit',c.cam===1&&!c.back&&!!view?.hdr);
      proximity(r,c).forEach((level,j)=>{
        const el=h.spots[j];
        if(el.level!==level){el.level=level;el.classList.toggle('close',level===2);el.classList.toggle('warn',level===1)}
@@ -203,7 +204,7 @@ export class Sound{
    const v=this.voices[2];
    if(near){const q=(1-far/70)**2,side=clamp((near.d-c.d)/7,-1,1),pass=1-clamp(Math.sign(r.delta(near.s-c.s))*(near.v-c.v)/340,-.18,.18);play(v,near,q*.55,pass);v.pan?.pan.setTargetAtTime(side,t,.06)}
    else v.gain.gain.setTargetAtTime(0,t,.08);
-   const fast=(c.v/95)**2,off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>8.05&&!off,bite=!off&&c.v>14?Math.max((c.brake||0)>.75?.45:0,c.slip||0):0,wet=r.track.id===1;
+   const fast=(c.v/95)**2,off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>8.05&&!off,bite=!off&&c.v>14?Math.max((c.brake||0)>.75?.45:0,c.slip||0):0,wet=r.track.look.damp>.25;
    this.wind.g.gain.setTargetAtTime(fast*.3,t,.1);this.wind.flt.frequency.setTargetAtTime(420+fast*900,t,.1);
    this.squeal.g.gain.setTargetAtTime(bite*(wet?.05:.16),t,.05);this.squeal.flt.frequency.setTargetAtTime(1250+c.v*7,t,.08);
    this.rumble.g.gain.setTargetAtTime(c.v>4?(off?.8:kerb?.6:0):0,t,.03);this.spray.g.gain.setTargetAtTime(wet?fast*.2:0,t,.1);

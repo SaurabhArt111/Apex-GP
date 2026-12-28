@@ -20,8 +20,11 @@ const paths={
  record:'<path d="M7 3h10v4c0 4-2 7-5 7s-5-3-5-7ZM7 5H3q0 6 5 6m9-6h4q0 6-5 6m-4 3v6m-5 1h10"/>'
 };
 export const ic=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+paths[name]+'</svg>';
+// Drawn from the control points, so a whole grid of circuits costs nothing to show.
 export const mapSVG=(t,big=false)=>{
- let points=t.samples.filter((p,i)=>i%3===0).map((p,i)=>t.map(i*3*t.ds).map((n,j)=>(n*(j?130:214)).toFixed(2))).map(pair=>pair.join(','));
- return '<svg viewBox="-12 -13 238 156" class="track-icon" aria-hidden="true"><g transform="rotate(-11 107 65)"><polygon points="'+points.join(' ')+'" fill="none" stroke="white" stroke-linejoin="round" stroke-width="'+(big?3.5:6)+'"/><circle cx="'+points[0].split(',')[0]+'" cy="'+points[0].split(',')[1]+'" r="'+(big?5:9)+'" fill="#ff2536" stroke="#241313" stroke-width="2"/></g></svg>';
+ const P=t.points,xs=P.map(p=>p[0]),zs=P.map(p=>p[1]),x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0,k=Math.min(214/w,130/h),ox=(214-w*k)/2,oy=(130-h*k)/2;
+ const Q=P.map(([x,z])=>[ox+(x-x0)*k,oy+(z-z0)*k]),f=v=>v.toFixed(1),n=Q.length;
+ let d='M'+f(Q[0][0])+' '+f(Q[0][1]);
+ for(let i=0;i<n;i++){const a=Q[(i+n-1)%n],b=Q[i],c=Q[(i+1)%n],e=Q[(i+2)%n];d+='C'+[b[0]+(c[0]-a[0])/6,b[1]+(c[1]-a[1])/6,c[0]-(e[0]-b[0])/6,c[1]-(e[1]-b[1])/6,c[0],c[1]].map(f).join(' ')}
+ return '<svg viewBox="-12 -13 238 156" class="track-icon" aria-hidden="true"><path d="'+d+'Z" fill="none" stroke="white" stroke-linejoin="round" stroke-width="'+(big?3.5:6)+'"/><circle cx="'+f(Q[0][0])+'" cy="'+f(Q[0][1])+'" r="'+(big?5:9)+'" fill="#ff2536" stroke="#241313" stroke-width="2"/></svg>';
 };
-
