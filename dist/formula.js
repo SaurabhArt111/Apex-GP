@@ -1,3 +1,4 @@
+import {teamInk} from './cars.js';
 import * as T from './lib/three.js';
 import {colours} from './simulation.js';
 import {carPaint,carPart,carDecal,carLight} from './fx.js';
@@ -49,7 +50,7 @@ function foil(half,y,z,chord,rise,arc,sweep){
 }
 export function formula(car,bake,ghost=false){
  const group=new T.Group(),hero=car.human!==false&&!ghost;
- const col=colours[car.color],paint=carPaint(col),dark=part('#23262c',62,{roughness:.38,metalness:.25},true),
+ const col=(teamInk(car)||colours[car.color]),paint=carPaint(col),dark=part('#23262c',62,{roughness:.38,metalness:.25},true),
    graphite=part('#33373f',56,{roughness:.42,metalness:.6}),black=part('#0b0c0e',14,{roughness:.85,metalness:0}),silver=part('#b9bfc6',120,{roughness:.24,metalness:.95}),
    white=part('#f2f2f0',44,{roughness:.35,metalness:0}),rubber=part('#17181a',20,{roughness:.82,metalness:0});
  paint.shininess=111;

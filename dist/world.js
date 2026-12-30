@@ -42,11 +42,11 @@ function lite(car){
 export function vehicle(car,ghost=false){return hasModel()?realCar(car,{ghost,hero:car.human!==false}):formula(car,bake,ghost)}
 
 // Swap in the plain canvas renderer once if this device has no usable GPU.
-export async function raceRenderer(renderer,cars=[],step=()=>{}){
+export async function raceRenderer(renderer,cars=[],step=()=>{},guide=1){
  // A phone can refuse the graphics chip for a moment while it is waking up, so ask a few more times first.
  for(let i=0;i<3&&renderer instanceof Renderer&&renderer.fallback;i++){await new Promise(r=>setTimeout(r,180*(i+1)));renderer=new Renderer()}
  if(renderer instanceof Renderer&&renderer.fallback){const {CanvasRenderer,assetsReady}=await import('./software.js');await assetsReady;return new CanvasRenderer()}
- await Promise.all([skyReady,modelsReady(cars,step),safetyReady()]);return renderer;
+ await Promise.all([skyReady,modelsReady(cars,step),safetyReady(guide)]);return renderer;
 }
 
 const PIPE=[0,.5,2.32]; // where the exhaust ends, seen from the middle of the car
@@ -130,7 +130,7 @@ export class Renderer{
   this.reach=[];this.circuit.detail.traverse(o=>{if(o.userData.reach)this.reach.push(o)});
   this.pools=puddles(race.track);
   this.cars=race.cars.map(c=>{const v=vehicle(c),o=v.spare?v:lite(v);o.traverse(m=>m.layers.set(1));o.far(false);scene.add(o);return o});
-  this.guide=race.trial?null:safetyCar();if(this.guide){this.guide.traverse(m=>m.layers.set(1));scene.add(this.guide)}
+  this.guide=race.trial?null:safetyCar(race.cfg.guide);if(this.guide){this.guide.traverse(m=>m.layers.set(1));scene.add(this.guide)}
   if(race.trial){this.ghost=vehicle({color:1,num:0,car:race.humans[0].car},true);this.ghost.traverse(m=>m.layers.set(1));scene.add(this.ghost)}
   const arrow=document.createElement('canvas');arrow.width=64;arrow.height=128;const c=arrow.getContext('2d');if(c){c.fillStyle='#fff';c.beginPath();c.moveTo(32,8);c.lineTo(60,62);c.lineTo(60,112);c.lineTo(32,60);c.lineTo(4,112);c.lineTo(4,62);c.closePath();c.fill()}
   const line=this.line=new T.InstancedMesh(new T.PlaneGeometry(1.05,1.9),new T.MeshBasicMaterial({map:new T.CanvasTexture(arrow),transparent:true,opacity:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),34*race.players);

@@ -1,5 +1,5 @@
 // The detailed 3D cars and steering wheel, loaded from compact files made for this game.
-// All cars are used under CC BY 4.0. Sponsor stickers, badges and driver names were removed, and each car was reduced to about 40k triangles:
+// V7 car assets below are CC BY 4.0. The adapted AMG GT by Ddiaz Design is CC BY-NC-SA 4.0 (see lib/AMG-LICENSE.txt).
 //  "2026 Ferrari SF-26", "2026 Mercedes W17", "2026 Redbull RB22", "2026 Audi R26", "2026 Cadillac MAC-26" and "2010 Hispania F110" by Dave Love SketchFab (sketchfab.com/Tyler_Dave)
 //  "2016 mclaren mp4-x" by amogusstrikesback2 (sketchfab.com/amogusstrikesback2)
 //  "BMW M4csl" (safety car) by Mpgs Studios (sketchfab.com/mpgs.studio)
@@ -7,10 +7,10 @@
 // `fleet.bin` holds a light version of every car for rivals. `car-<id>.bin` is the full version and is only fetched for the cars that need it.
 import * as T from './lib/three.js';
 import {colours} from './simulation.js';
-import {CARS} from './cars.js';
+import {CARS,meshId,teamInk} from './cars.js';
 import {carPaint,carPart,carDecal,carLight} from './fx.js';
 
-let fleet=null,wheel=null,safety=null;const heroes=new Map(),waiting=new Map();
+let fleet=null,wheel=null;const heroes=new Map(),waiting=new Map();
 async function picture(bytes){
  const blob=new Blob([bytes],{type:'image/webp'});let img;
  try{img=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'})}
@@ -46,11 +46,12 @@ export async function modelsReady(cars=[],step=()=>{}){
  const list=[...new Set(cars)].filter(i=>CARS[i]),done=[];const total=2+list.length,tell=(i,v)=>{done[i]=v;step(done.reduce((a,b)=>a+(b||0),0)/total)};
  try{
   await Promise.all([once('fleet',()=>read('fleet.bin',v=>tell(0,v)).then(x=>fleet=x)).then(()=>tell(0,1)),once('wheel',()=>read('wheel.bin').then(x=>wheel=x)).then(()=>tell(1,1)),
-   ...list.map((i,k)=>once('car'+i,()=>read('car-'+CARS[i].id+'.bin',v=>tell(2+k,v)).then(x=>heroes.set(i,x))).catch(e=>console.warn('Light car used',e)).then(()=>tell(2+k,1)))]);
+   ...list.map((i,k)=>once('car'+meshId(i),()=>read('car-'+meshId(i)+'.bin',v=>tell(2+k,v))).then(x=>heroes.set(i,x)).catch(e=>console.warn('Light car used',e)).then(()=>tell(2+k,1)))]);
   return true;
  }catch(e){console.warn('Built-in car used',e);return false}
 }
-export const safetyReady=()=>possible()?once('safety',()=>read('safety.bin').then(x=>safety=x)).then(()=>true).catch(()=>false):Promise.resolve(false);
+const guides=new Map();
+export const safetyReady=(which=1)=>which&&possible()?once('guide'+which,()=>read(which===2?'amg.bin':'safety.bin').then(x=>guides.set(which,x))).then(()=>true).catch(()=>false):Promise.resolve(false);
 export const hasModel=()=>!!fleet;
 
 const paper=(w,h,draw)=>{const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t};
@@ -60,8 +61,8 @@ const modelOf=info=>CARS[info.car]?info.car:0,own=info=>info.paint===1;
 // One merged low-detail mesh per car and colour, used for shadows and for cars in the distance.
 const farCache=new Map();
 function farGeometry(info){
- const i=modelOf(info),id=CARS[i].id,key=id+(own(info)?info.color:'');if(farCache.has(key))return farCache.get(key);
- const ink=own(info)?new T.Color(colours[info.color]):null,W=fleet.cars[id].wheels,list=[['.paint',ink],['.body']];
+ const i=modelOf(info),id=meshId(i),key=CARS[i].id+(own(info)?info.color:'');if(farCache.has(key))return farCache.get(key);
+ const ink=teamInk(info)?new T.Color(teamInk(info)):own(info)?new T.Color(colours[info.color]):null,W=fleet.cars[id].wheels,list=[['.paint',ink],['.body']];
  for(const k of [0,1])for(const q of [1,-1])list.push(['.tyre'+k,new T.Color('#141517'),W[k],q],['.hub'+k,null,W[k],q]);
  let n=0,k=0,at=0,j=0;for(const [name] of list){const g=fleet.parts[id+name];n+=g.attributes.position.count;k+=g.index.count}
  const pos=new Float32Array(n*3),nor=new Float32Array(n*3),col=new Float32Array(n*3),idx=new Uint32Array(k);
@@ -75,7 +76,7 @@ function farGeometry(info){
 const spots=new Map();
 function findSpots(i){
  if(spots.has(i))return spots.get(i);
- const id=CARS[i].id,box=fleet.cars[id].box,mat=new T.MeshBasicMaterial({side:T.DoubleSide}),body=[new T.Mesh(fleet.parts[id+'.paint'],mat),new T.Mesh(fleet.parts[id+'.body'],mat)],ray=new T.Raycaster(),hit=(x,y,z,dx,dy,dz)=>{ray.set(new T.Vector3(x,y,z),new T.Vector3(dx,dy,dz));const h=ray.intersectObjects(body)[0];if(!h)return null;const n=h.face.normal.clone();if(n.dot(ray.ray.direction)>0)n.negate();return {p:h.point,n}};
+ const id=meshId(i),box=fleet.cars[id].box,mat=new T.MeshBasicMaterial({side:T.DoubleSide}),body=[new T.Mesh(fleet.parts[id+'.paint'],mat),new T.Mesh(fleet.parts[id+'.body'],mat)],ray=new T.Raycaster(),hit=(x,y,z,dx,dy,dz)=>{ray.set(new T.Vector3(x,y,z),new T.Vector3(dx,dy,dz));const h=ray.intersectObjects(body)[0];if(!h)return null;const n=h.face.normal.clone();if(n.dot(ray.ray.direction)>0)n.negate();return {p:h.point,n}};
  const out={};
  for(const z of [box[2]+1.28,box[2]+1.05,box[2]+1.5]){const h=hit(0,2,z,0,-1,0);if(h&&h.n.y>.7&&h.p.y>.25){out.nose=h;break}}
  for(const [y,z] of [[.86,.95],[.8,1.05],[.74,.9],[.68,1.1],[.6,.8]]){const h=hit(2,y,z,-1,0,0);if(h&&h.n.x>.75){out.side=h;break}}
@@ -83,8 +84,8 @@ function findSpots(i){
  spots.set(i,out);return out;
 }
 export function realCar(info,{hero=true,ghost=false}={}){
- const i=modelOf(info),id=CARS[i].id,model=fleet.cars[id],full=hero?heroes.get(i):null,part=n=>full?full.parts[n]:fleet.parts[id+'.'+n];hero=!!full;
- const G=new T.Group(),team=colours[info.color],pale=info.color===5,add=(g,m,parent=G)=>{const o=new T.Mesh(g,m);parent.add(o);return o};
+ const i=modelOf(info),id=meshId(i),model=fleet.cars[id],full=hero?heroes.get(i):null,part=n=>full?full.parts[n]:fleet.parts[id+'.'+n];hero=!!full;
+ const G=new T.Group(),team=teamInk(info)||colours[info.color],pale=info.color===5,add=(g,m,parent=G)=>{const o=new T.Mesh(g,m);parent.add(o);return o};
  G.wheels=[];G.tail=model.box[5]-.22;
  // Driver position, measured from the seat belts of each car.
  const seat=model.belt?{y:model.belt[4]+.172,z:model.belt[5]-.184}:{y:.7,z:-.38},eye=G.eye={y:seat.y+.055,z:seat.z-.11};
@@ -93,7 +94,7 @@ export function realCar(info,{hero=true,ghost=false}={}){
   const see=new T.MeshBasicMaterial({color:'#78deff',transparent:true,opacity:.2,depthWrite:false});add(farGeometry(info),see);
   G.cockpit=G.far=()=>{};G.updateWheels=()=>{};G.stop={material:{color:new T.Color()}};G.spare=[];return G;
  }
- const paint=own(info)?carPaint(team,pale?'#15171c':'#f4f4f2'):carPaint('#fff',null,part('livery')),carbon=carPart({color:'#24272d',roughness:.42,metalness:.3},true),detail=carPart({color:'#fff',vertexColors:true,roughness:.5,metalness:.25});
+ const paint=teamInk(info)?carPaint(team,CARS[i].accent):own(info)?carPaint(team,pale?'#15171c':'#f4f4f2'):carPaint('#fff',null,part('livery')),carbon=carPart({color:'#24272d',roughness:.42,metalness:.3},true),detail=carPart({color:'#fff',vertexColors:true,roughness:.5,metalness:.25});
  const near=new T.Group();G.add(near);add(part('paint'),paint,near);let strut=null,glass=null;
  if(full){
   if(part('carbon'))add(part('carbon'),carbon,near);if(part('detail'))add(part('detail'),detail,near);
@@ -110,7 +111,7 @@ export function realCar(info,{hero=true,ghost=false}={}){
  }});
  // The player's own number, and this game's name on the rear wing
  const spot=findSpots(i),place=(m,w,h,s,up)=>{if(!s)return;const o=add(new T.PlaneGeometry(w,h),m,near),z=s.n,y=up.clone().addScaledVector(z,-up.dot(z)).normalize(),x=new T.Vector3().crossVectors(y,z);o.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));o.position.copy(s.p).addScaledVector(z,.012);return o};
- const number=words(String(info.num),own(info)&&pale?'#15171c':'#fff',256,256);
+ const number=words(String(info.num),(own(info)&&pale||teamInk(info)&&['vf26','vcarb03'].includes(CARS[i].id))?'#15171c':'#fff',256,256);
  place(number,.2,.22,spot.nose,new T.Vector3(0,0,-1));
  if(full&&spot.side){place(number,.26,.26,spot.side,new T.Vector3(0,1,0));place(number,.26,.26,{p:new T.Vector3(-spot.side.p.x,spot.side.p.y,spot.side.p.z),n:new T.Vector3(-spot.side.n.x,spot.side.n.y,spot.side.n.z)},new T.Vector3(0,1,0))}
  place(words('APEX GP','#fff'),.62,.09,spot.back,new T.Vector3(0,1,0));
@@ -154,12 +155,13 @@ export function realCar(info,{hero=true,ghost=false}={}){
  return G;
 }
 // The safety car that leads the field away before the start.
-export function safetyCar(){
+export function safetyCar(which=1){
+ const safety=guides.get(which);
  if(!safety)return null;
  const G=new T.Group(),add=(g,m)=>{const o=new T.Mesh(g,m);G.add(o);return o};
  const coat=carPaint('#fff');coat.vertexColors=true;add(safety.parts.paint,coat);add(safety.parts.rest,carPart({color:'#fff',vertexColors:true,roughness:.5,metalness:.3}));add(safety.parts.glass,carPart({color:'#07090c',roughness:.08,metalness:.9}));
- const bar=add(new T.BoxGeometry(1.02,.07,.2),carPart({color:'#15171b',roughness:.4}));bar.position.set(0,1.47,.1);
- G.lights=[-1,1].map(q=>{const m=add(new T.BoxGeometry(.44,.085,.21),carLight('#ff8a00'));m.position.set(q*.27,1.475,.1);return m});
+ const bar=add(new T.BoxGeometry(1.02,.07,.2),carPart({color:'#15171b',roughness:.4}));const roof=which===2?1.34:1.47;bar.position.set(0,roof,.1);
+ G.lights=[-1,1].map(q=>{const m=add(new T.BoxGeometry(.44,.085,.21),carLight('#ff8a00'));m.position.set(q*.27,roof+.005,.1);return m});
  const sign=add(new T.PlaneGeometry(.9,.13),words('SAFETY CAR','#fff'));sign.position.set(0,1.0,safety.box[5]-.02);sign.rotation.x=-.35;
  G.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true});return G;
 }

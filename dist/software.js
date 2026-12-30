@@ -1,3 +1,4 @@
+import {teamInk,CARS} from './cars.js';
 import {circuitBoard} from './gantry.js';
 import {clamp,mix,mod,colours} from './simulation.js';
 const tau=Math.PI*2;
@@ -19,7 +20,7 @@ function carImage(i){
  return carCache[i];
 }
 function drawCar(ctx,car,x,y,w,view,ghost){
- const im=carImage(car.color);
+ const im=carImage(car.paint===1?car.color:CARS[car.car]?.color??car.color);
  const h=w*(view?.78:.66);
  ctx.save();ctx.translate(x,y);
  if(ghost)ctx.globalAlpha=.34;
@@ -28,7 +29,7 @@ function drawCar(ctx,car,x,y,w,view,ghost){
  if(im)ctx.drawImage(im,-w*.5,-h,w,h);
  else{
   ctx.fillStyle='#18191e';ctx.fillRect(-w*.5,-h*.45,w,.4*h);
-  ctx.fillStyle=colours[car.color];ctx.fillRect(-w*.24,-h*.78,w*.48,h*.61);
+  ctx.fillStyle=(teamInk(car)||colours[car.color]);ctx.fillRect(-w*.24,-h*.78,w*.48,h*.61);
   ctx.fillStyle='#101119';ctx.fillRect(-w*.46,-h*.56,w*.92,h*.2);
  }
  if(car.brake>.2||car.boost){
@@ -41,7 +42,7 @@ function poly(ctx,col,...v){
  ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(v[0],v[1]);for(let i=2;i<v.length;i+=2)ctx.lineTo(v[i],v[i+1]);ctx.closePath();ctx.fill();
 }
 function cockpit(ctx,c,w,h){
- const m=w/2,sc=Math.min(w/880,h/650),col=colours[c.color];
+ const m=w/2,sc=Math.min(w/880,h/650),col=(teamInk(c)||colours[c.color]);
  ctx.save();ctx.translate(m,h);ctx.scale(sc,sc);
  let g=ctx.createLinearGradient(0,-210,0,0);g.addColorStop(0,'#363944');g.addColorStop(.48,'#12131a');g.addColorStop(1,'#03040b');
  for(let q of [-1,1]){
@@ -165,6 +166,8 @@ export class CanvasRenderer{
   ctx.save();ctx.translate(0,mod(car.s*18,512));ctx.globalCompositeOperation='overlay';ctx.fillStyle=this.grain;
   ctx.fillRect(0,horizon-mod(car.s*18,512),w,h);ctx.restore();
   const cars=r.cars.filter(o=>o!==car&&!o.gone).map(o=>({c:o,d:r.delta(o.s-origin)*sign}));
+  const e=Math.max(0,3.4-Math.max(0,r.count))+(r.count>0?0:r.t),guideAt=12+2.9*e*e;
+  if(r.cfg.guide&&!r.trial&&!r.replay&&e<7&&!back)cars.push({guide:r.cfg.guide,d:r.delta(guideAt-origin),c:{d:tr.sample(guideAt).line*.5}});
   let gh=r.ghostFrame();
   if(gh)cars.push({c:{color:1,d:gh[1]},d:r.delta(gh[0]-origin)*sign,ghost:true});
   for(let k=slices.length-1;k>=0;k--){
@@ -230,6 +233,14 @@ export class CanvasRenderer{
     for(let item of cars){
      if(item.c.gone||item.d<p.z||item.d>=b.z||item.d<3||item.ghost&&Math.abs(item.d-dist)<3)continue;
      const o=item.c,pt=proj(item.d);
+     if(item.guide){
+       ctx.save();ctx.translate(pt.x+o.d*pt.a,pt.y);ctx.scale(pt.a,pt.a);
+       rect(-1,-.58,2,.58,'#13181d');rect(-.96,-.93,1.92,.69,item.guide===2?'#adb7c2':'#e4edff');
+       poly(ctx,'#203949',-.95,-.93,-.68,-1.34,.68,-1.34,.95,-.93);
+       rect(-.53,-1.44,1.06,.1,'#222');rect(Math.sin(e*23)>0?-.51:0,-1.45,.51,.13,'#ff9900');
+       for(const q of [-1,1])rect(q*.7-.2,-.8,.4,.12,'#f83326');
+       rect(-.59,-.64,1.18,.23,'#16191e');ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold .16px Arial';ctx.fillText('SAFETY CAR',0,-.47,1.08);ctx.restore();continue;
+     }
      drawCar(ctx,o,pt.x+o.d*pt.a*sign,pt.y,2.8*pt.a,false,item.ghost);
     }
   }

@@ -1,3 +1,4 @@
+import {schedule} from './season.js';
 import {CatmullRomCurve3,Vector3} from './lib/three.js';
 
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(x,y,t)=>x+(y-x)*t;
@@ -94,6 +95,11 @@ export class Race{
       times:[],splits:[],topSpeed:0,speeds:[],rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera,
       name:human?drivers[i].name:aiNames[ai],car:human?drivers[i].car??0:mod(ai*3+1,CARS.length),paint:human?drivers[i].paint??0:0,color:human?drivers[i].color:CARS[mod(ai*3+1,CARS.length)].color,num:human?drivers[i].num:[41,12,86,3,56,23,17,63,91,32,18][ai],
       reflex:.13+.36*mod(slot*3.147,1),pace:(1-(cfg.skill===3?.006:.013)*slot)*[.76,.92,1.06,1.37][cfg.skill],lane:0,shift:0,back:false,prompt:'',promptTime:0};
+     if(cfg.field){
+       car.car=cfg.field[i];if(!human){car.color=CARS[car.car].color;car.name=CARS[car.car].team}
+     }
+     car.boxLap=cfg.pits&&!this.trial&&cfg.laps>=5?schedule(cfg.laps,human?cfg.plan:(i%3)-1):0;
+     car.tyre=1;car.served=false;
      car.k=CARS[car.car]||CARS[0];this.cars.push(car);
    }
    this.humans=this.cars.slice(0,this.players);this.sort();
@@ -114,7 +120,7 @@ export class Race{
   c.gear=clamp(c.gear+dir,1,8);c.shift=.085;
  }
  reset(c){
-  if(!c||c.finish||this.count>0||c.away)return;
+  if(!c||c.pit||c.finish||this.count>0||c.away)return;
   c.s=Math.max(c.s-5,c.lap?c.lap*this.track.L:-150);
   // Rejoin in the clearest lane, and pass through other cars for a moment instead of landing on one.
   const room=d=>this.cars.reduce((m,o)=>o===c||o.gone?m:Math.min(m,Math.abs(this.delta(o.s-c.s))+(Math.abs(o.d-d)<2.4?0:40)),99);
@@ -129,7 +135,7 @@ export class Race{
    if(this.t<c.reflex)return {gas:0,brake:0,steer:0};
    let ahead=null,closest=42;
    for(let o of this.cars){
-    if(o===c||o.gone)continue;
+    if(o===c||o.pit||o.gone)continue;
     const dist=this.delta(o.s-c.s);
     if(dist>.5&&dist<closest&&Math.abs(o.d-c.d)<3.1&&o.v<c.v+4){closest=dist;ahead=o}
    }
@@ -148,7 +154,7 @@ export class Race{
    }
    // Leave a car's width to anyone alongside.
    for(let o of this.cars){
-    if(o===c||o.gone||Math.abs(this.delta(o.s-c.s))>6.2)continue;
+    if(o===c||o.pit||o.gone||Math.abs(this.delta(o.s-c.s))>6.2)continue;
     const gap=o.d-c.d;
     if(gap>=0&&gap<5)target=Math.min(target,o.d-2.75);else if(gap<0&&gap>-5)target=Math.max(target,o.d+2.75);
    }
@@ -160,7 +166,35 @@ export class Race{
    c.yaw=mix(c.yaw,yaw,Math.min(1,dt*5.1));
    return {gas:clamp((pace-c.v)*.47,0,1)*Math.min(1,c.pace+.09),brake:clamp((c.v-pace)*.25,0,1),steer:p.k*50};
  }
+ // Shortened automatic pit lane on the outside strip before the line.
+ // Time and distance stay continuous, including split-screen and AI traffic.
+ pitStep(c,dt){
+   const mark=c.boxLap*this.track.L,enter=mark-222;
+   if(!c.pit){
+     c.tyre=clamp(1-Math.max(0,c.s/this.track.L-(c.served?c.boxLap:0))/(this.laps*.88),.08,1);
+     if(c.served||c.s<enter)return false;
+     c.pit={s:c.s,d:c.d,t:0};
+   }
+   const a=c.pit,old=c.s,t=a.t+=dt,box=mark-109+4.6*c.id;
+   const smooth=x=>x*x*(3-2*x);
+   const side=11.45,hold=5,leave=7.4,exit=12.4;
+   c.soft=1.5;c.brake=+(t<leave);c.gas=+(t>=leave);c.gear=1;c.shift=0;
+   c.yaw=c.steer=c.slip=c.scrape=0;c.boost=c.back=false;c.hit=c.flash=0;
+   if(t<hold){
+     const u=t/hold;c.s=mix(a.s,box,1-(1-u)**1.6);c.d=mix(a.d,side,smooth(Math.min(1,u*1.6)));
+   }else if(t<leave){c.s=box;c.d=side}
+   else{
+     if(!c.served)c.tyre=1;
+     c.served=true;
+     const u=Math.min(1,(t-leave)/(exit-leave));c.s=mix(box,mark-18,u**1.65);
+     c.d=mix(side,4.4,smooth(Math.max(0,(u-.38)/.62)));
+     if(t>=exit){c.pit=null;c.aim=c.d;c.prompt='Fresh tyres';c.promptTime=1.6}
+   }
+   c.v=clamp((c.s-old)/dt,0,45);c.gear=c.v>29?3:c.v>16?2:1;
+   return true;
+ }
  drive(c,inp,dt){
+   if(c.boxLap&&this.pitStep(c,dt))return;
    c.soft=Math.max(0,(c.soft||0)-dt);
    const T=this.track,K=c.k,p=T.sample(c.s),pilot=c.human&&!c.finish;
    const off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>7.7&&!off;
@@ -172,7 +206,7 @@ export class Race{
    const assist=this.cfg.assist;
    if(pilot){
      const k=p.k/(1-p.k*c.d);
-     const grip=((off?9:kerb?21:28)+.004*c.v*c.v)*K.grip;
+     const grip=((off?9:kerb?21:28)+.004*c.v*c.v)*K.grip*(1-.05*(1-c.tyre));
      const force=k*c.v*c.v;
      const feed=assist===2?.895:assist===1?.74:.24;
      const sensitivity=[1,.9,.77][assist];
@@ -193,7 +227,7 @@ export class Race{
    c.energy=clamp(c.energy+dt*(c.boost?-18:(brake*13+(gas<.3?3:.65))*K.ers),0,100);
    let draft=false;
    for(let o of this.cars){
-    if(o===c||o.gone)continue;
+    if(o===c||o.pit||o.gone)continue;
     let gap=this.delta(o.s-c.s);
     if(gap>5&&gap<27&&Math.abs(o.d-c.d)<2.15&&c.v>31)draft=true;
    }
@@ -202,7 +236,7 @@ export class Race{
     if(c.v*3.6>=gears[c.gear]-1&&c.gear<8){c.gear++;c.shift=.06}
     else if(c.v*3.6<gears[c.gear-1]-11&&c.gear>1)c.gear--;
    }
-   let motor=(13.6-.062*c.v/K.top)*K.power*(c.shift>0?.25:1)*(off?.43:1)*(c.gear>1&&c.v*3.6<gears[c.gear-1]-12?.44:1);
+   let motor=(1-.074*(1-c.tyre))*(13.6-.062*c.v/K.top)*K.power*(c.shift>0?.25:1)*(off?.43:1)*(c.gear>1&&c.v*3.6<gears[c.gear-1]-12?.44:1);
    if(c.v*3.6>=gears[c.gear]+1&&c.gear<8){motor=0;draft=false;c.boost=false}
    const drag=.6+.0009*c.v*c.v/(K.top*K.top)+(off?c.v*.49:0)+(kerb?1.5:0)+c.slip*7;
    c.v=clamp(c.v+dt*(c.gas*motor+(c.boost?4.9:0)+(draft?2:0)-brake*(off?15:30+.0011*c.v*c.v)*K.brake-drag-9.8*p.dy),0,99);

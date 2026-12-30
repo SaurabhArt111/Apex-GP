@@ -1,3 +1,5 @@
+import {newSeason,recordResult,table,POINTS,CALENDAR,schedule} from './season.js';
+import {qrImage,linkFor} from './invite.js';
 import {tracks,Race,mod,clamp,colours,fmt,rpm} from './simulation.js';
 import {TouchInput,Tilt,isPhone,inApp,isTouchScreen,displayMode,blockSelection,installDisplay} from './mobile.js';
 import {Net,applyState,cleanOptions,findRoom,findServer,MAX_PLAYERS} from './net.js';
@@ -8,15 +10,16 @@ import {ReplayTape,ReplayPlayer} from './replay.js';
 import {HUD,Sound} from './telemetry.js';
 import {EFFECTS,on} from './fx.js';
 import {modelsReady} from './carmodel.js';
-import {CARS,RATINGS,rating} from './cars.js';
+import {CARS,RATINGS,rating,GRID} from './cars.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const area=$('#screen'),head=$('#utility'),foot=$('#footer'),ui=$('#interface'),game=$('#game');
-const modes=['Quick Race','Time Trial','Multiplayer','Garage'],images=['race','timer','users','garage'];
+const modes=['Quick Race','Time Trial','Multiplayer','Garage','Championship'],images=['race','timer','users','garage','record'];
 const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let db;
 try{db=JSON.parse(localStorage.getItem('apexGP1'))}catch{}
-const cfg={track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,motion:1,radar:1,fx:{},auto:isPhone()?1:0,...db?.cfg};
+const seasons=db?.seasons||[null,null];
+const cfg={guide:1,pits:0,plan:0,track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,motion:1,radar:1,fx:{},auto:isPhone()?1:0,...db?.cfg};
 // Version 6 starts phones with automatic gas and guided driving. Both can be changed in Settings.
 if(!(cfg.v>=6)){if(isPhone()){cfg.auto=1;cfg.assist=2}cfg.v=6}
 if(!tracks[cfg.track])cfg.track=0;
@@ -30,7 +33,7 @@ const statsKey=()=>cfg.slot+'-'+cfg.track;
 const saved=()=>records[statsKey()]||{};
 let toastTimer;
 function toast(msg){const e=$('#toast');e.textContent=msg;e.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.hidden=true,2300)}
-function save(){try{localStorage.setItem('apexGP1',JSON.stringify({cfg,drivers,records,history}))}catch{toast('Local storage unavailable. Progress lasts this session.')}}
+function save(){try{localStorage.setItem('apexGP1',JSON.stringify({cfg,drivers,records,history,seasons}))}catch{toast('Local storage unavailable. Progress lasts this session.')}}
 blockSelection(document);
 const touch=new TouchInput(),tilt=new Tilt(),display=installDisplay(()=>{if(page==='race')pause()},toast,why=>outside(why));
 let page='home',focus=0,homeFocus=0,tab=isTouchScreen()?4:0,editor=0,prev='home',prevFocus=0;
@@ -43,23 +46,60 @@ let filter='all',trackFrom='setup',garageFrom='',shareable=false,codeText='',loa
 const invite=/^#join-([a-z]{4})$/i.exec(location.hash)?.[1]?.toUpperCase()||'';
 let net,online=false,netError='',finishedAt=0,resultsKey='',openRooms=[],wait='';
 const me=()=>({name:driver(0).name,color:driver(0).color,num:driver(0).num,car:driver(0).car,paint:driver(0).paint});
-const roomOptions=()=>cleanOptions({track:cfg.track,laps:cfg.laps,ai:cfg.ai,skill:cfg.skill,open:cfg.open});
+function cupPage(){
+ const season=seasons[cfg.slot],done=season?.round===CALENDAR.length;
+ const num=season?.round||0,now=tracks[CALENDAR[num]];
+ const ranking=season?table(season):[];
+ const ranked=ranking.map((v,i)=>'<div class="standing'+(v.id===0?' player':'')+'"><b>'+(i+1)+'</b><span>'+v.team+(v.id===0?' · You':'')+'</span><b>'+v.points+'</b></div>').join('');
+ const scheduleList=CALENDAR.map((id,i)=>'<div class="standing'+(i===num?' player':'')+'"><b>0'+(i+1)+'</b><span>'+tracks[id].name+'</span><b>'+(i<num?'P'+(season.history[i].indexOf(0)+1):i===num?'Next':'')+'</b></div>').join('');
+ const prep=(!season?rows(['cupcar','laps','skill','assist','guide',...pitKeys()])+pitText():'<p class="tip">'+escape(season.driver.name)+' &nbsp; / &nbsp; '+CARS[season.driver.car].name+' &nbsp; / &nbsp; '+season.laps+' lap'+(season.laps===1?'':'s')+'</p>');
+ return pane('Championship &nbsp; / &nbsp; '+(done?'Final standings':('Round '+(num+1)+' of 5')),done?(ranking[0].id===0?'You win!':ranking[0].team+' wins'):now.name,
+ '<div class="cupgrid"><div>'+prep+(!done?primary('round',season?'Continue championship':'Start championship','record'):'')+
+ '<div class="cuphead">Calendar</div>'+scheduleList+(season?'<div class="rows resetcup">'+action('resetcup',done?'New championship':'Reset championship')+'</div>':'')+'</div>'+
+ '<div><div class="cuphead">'+(season?'Standings &nbsp; / &nbsp; points':'Grid &nbsp; / &nbsp; 11 teams')+'</div>'+
+ (season?ranked:GRID.map((id,i)=>'<div class="standing"><b>'+(i+1)+'</b><span>'+CARS[id].team+'</span><b>'+(id===cupCar()?'You':'AI')+'</b></div>').join(''))+
+ '<p class="tip">One car per team. Points for the first ten finishers. Ties go to the driver with more wins, then more second places and so on. Progress saves on this device after each round.</p></div></div>','cup wide');
+}
+const cupCar=()=>GRID.includes(driver(0).car)?driver(0).car:0;
+const pitKeys=()=>cfg.laps>=5?['pits',...(cfg.pits?['plan']:[])]:[];
+const pitText=()=>cfg.laps>=5&&cfg.pits?'<p class="tip pitinfo">One automatic tyre stop on lap '+schedule(cfg.laps,cfg.plan)+'. Service takes 2.4 seconds plus entry and exit.</p>':'';
+function hub(){
+ const entry=(a,ico,title,desc)=>'<button data-do="'+a+'" class="nav mpchoice">'+ic(ico)+'<span><b>'+title+'</b><small>'+desc+'</small></span>'+ic('next')+'</button>';
+ return pane('Race together','Multiplayer','<div class="mpentries">'+
+ entry('create','users','Create a room','Invite friends by QR or code')+
+ entry('online','enter','Join a room','Enter a code or browse local rooms')+
+ entry('split','split','Local split screen','Two drivers on one device')+
+ entry('quick','timer','Quick match','Find a race or host one')+'</div>','mphub');
+}
+function roomInvite(room){
+ if(!shareable||!inviteLink())return '<p class="tip lead">Enter '+escape(room.code)+' on the other device in Join a room. For QR invites, open the game at a shared web or Wi-Fi address.</p>';
+ const url=inviteLink(),qr=qrImage(url);
+ return '<div class="inviteCard">'+(qr?'<button class="nav qr" aria-label="Enlarge QR code" data-do="qr">'+qr+'</button>':'')+'<div><strong>'+(qr?'Scan to join':'Invite friends')+'</strong><small>'+(qr?'Use your phone camera or enter the room code.':'Share the link or enter the code.')+'</small><button class="nav sendLink" data-do="invite">Share link '+ic('next')+'</button></div></div>';
+}
+function expandQR(){
+ const dlg=document.createElement('dialog');
+ dlg.className='qrbig';dlg.innerHTML='<h2>Scan to join</h2>'+qrImage(inviteLink())+'<strong>'+escape(net.room.code)+'</strong><button>Close</button>';
+ dlg.querySelector('button').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();
+ dlg.onkeydown=e=>e.stopPropagation();document.body.append(dlg);dlg.showModal();
+}
+const roomOptions=()=>cleanOptions({track:cfg.track,laps:cfg.laps,ai:cfg.ai,skill:cfg.skill,pits:cfg.laps>=5?cfg.pits:0,plan:cfg.plan,guide:cfg.guide,open:cfg.open});
 function lobby(){
  const room=net?.room;
  if(!room){
+  if(wait)return pane('Online race','Connecting','<p class="tip busy" role="status">'+escape(wait)+'</p>'+primary('back','Cancel','prev'));
   const rooms=openRooms.length?'<div class="label" style="margin:1.1em 0 .5em;font-weight:700">Open rooms</div><div class="rows">'+openRooms.map(o=>'<button class="nav row" data-do="joinroom" data-code="'+escape(o.code)+'"><span><b>'+escape(o.code)+'</b> &nbsp; '+escape(o.host)+'</span><span class="value">'+tracks[o.track].name+' &nbsp; '+o.n+' / '+MAX_PLAYERS+'</span></button>').join('')+'</div>':'';
-  return pane('Online race','Race real people','<p class="tip lead">Play with friends anywhere on the internet, up to '+MAX_PLAYERS+' drivers plus AI. Everyone uses their own phone or computer and version 7 of the game.</p>'+primary('create','Create a room','users')+'<div class="rows" style="margin-top:1em">'+action('quick','Quick match <span class="value">Join anyone waiting '+ic('next')+'</span>')+'<label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="'+escape(codeText)+'"'+(isTouchScreen()?' readonly inputmode="none"':'')+'></label>'+action('join','Join with code '+ic('next'))+'</div>'+rooms+(wait?'<p class="tip busy" role="status">'+escape(wait)+'</p>':'')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':''));
+  return pane('Online race','Join a room','<p class="tip lead">Scan the host’s QR with your phone camera or enter the four letters below. Everyone needs the v8 preview.</p><div class="rows"><label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="'+escape(codeText)+'"'+(isTouchScreen()?' readonly inputmode="none"':'')+'></label></div>'+primary('join','Join room','users')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':'')+rooms+'<div class="rows" style="margin-top:1em">'+action('create','Create a room '+ic('next'))+action('back','Multiplayer menu')+'</div>');
  }
  const o=room.opts;
  const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line'+(i===room.you?' mine':'')+'" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':'')+' '+escape(CARS[p.car]?.name||'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
- const setup=room.host?rows(['track','laps','ai',...(o.ai?['skill']:[]),'open']):'<div class="rows"><div class="row trackrow">'+trackLine(tracks[o.track])+'</div></div><p class="tip">'+o.laps+(o.laps===1?' lap':' laps')+' &nbsp; / &nbsp; '+o.ai+' AI</p>';
- const ask=shareable?'<button class="nav row invite" data-do="invite"><b>Invite friends</b><span class="value">Send link '+ic('next')+'</span></button>':'<p class="tip lead">Share this page with your friends, then tell them the code.</p>';
+ const setup=room.host?rows(['track','laps',...pitKeys(),'guide','ai',...(o.ai?['skill']:[]),'open']):'<div class="rows"><div class="row trackrow">'+trackLine(tracks[o.track])+'</div></div><p class="tip">'+o.laps+(o.laps===1?' lap':' laps')+' &nbsp; / &nbsp; '+o.ai+' AI'+(o.pits&&o.laps>=5?' &nbsp; / &nbsp; Box on lap '+schedule(o.laps,o.plan):'')+'</p>';
+ const ask=room.started?'':roomInvite(room);
  const route=net?.link?.relayed?'<p class="tip">Connected through the internet relay, because a direct link between your networks was not possible.</p>':'';
  return pane('Share this code','Room '+escape(room.code),ask+list+(room.started?'':rows(['car']))+'<div style="height:.5em"></div>'+route+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code, or start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
 }
 const askRooms=()=>{if(page==='online'&&!net?.room&&net?.link)net.send({t:'list'})};
 function onNet(m){
- if(m.t==='room'){netError=wait='';if(page==='online')show('online',focus);else if(online&&!m.started){endRace();show('online',0)}}
+ if(m.t==='room'){if(m.host)Object.assign(cfg,cleanOptions(m.opts));netError=wait='';if(page==='online')show('online',focus);else if(online&&!m.started){endRace();show('online',0)}}
  else if(m.t==='rooms'){const k=JSON.stringify(m.rooms);if(k!==JSON.stringify(openRooms)){openRooms=m.rooms;if(page==='online'&&!net.room&&document.activeElement?.id!=='roomcode')show('online',focus)}}
  else if(m.t==='error'){netError=m.msg;wait='';net.close();if(page==='online')show('online',0);else if(online){home();toast(m.msg)}}
  else if(m.t==='start')startOnline(m);
@@ -93,14 +133,14 @@ function stage(first){
  say(3400,'No direct link yet. Trying the internet relay…');say(11000,first.t==='join'?'Still looking for room '+first.code+'. Your friend must keep the room open on their screen.':'Still looking. A new room opens if nobody is waiting.');
 }
 function connect(first,text='Connecting…'){netError='';wait=text;stage(first);net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
-const inviteLink=()=>location.origin+location.pathname+'#join-'+net.room.code;
+const inviteLink=()=>linkFor(location.href,net.room.code);
 async function sendInvite(){
  const url=inviteLink(),text='Race me in Apex GP. Room code '+net.room.code;
  try{if(navigator.share&&isTouchScreen()){await navigator.share({title:'Apex GP',text,url});return}}catch(e){if(e?.name==='AbortError')return}
  try{await navigator.clipboard.writeText(url);toast('Invite link copied. Send it to your friends.')}catch{toast('Room code: '+net.room.code)}
 }
 // A link can be shared unless the game runs inside an artifact, or only this computer can open the address.
-Promise.all([findRoom(),findServer()]).then(([room])=>{shareable=!room&&/^https?:$/.test(location.protocol)&&!/^(localhost|127\.|\[::1)/.test(location.host);if(page==='online')show('online',focus)});
+Promise.all([findRoom(),findServer()]).then(([room])=>{shareable=!room&&/^https?:$/.test(location.protocol)&&!/^(localhost|127\.|\[::1)/.test(location.host);if(page==='online'&&net?.room)show('online',focus)});
 function endRace(){dropReplay();tape=null;paused=false;online=false;finishedAt=0;game.hidden=true;game.className='';$('#art').hidden=false;audio.silence();race=null;clearInputs()}
 const touchMode=()=>displayMode(cfg.touch,isTouchScreen());
 const light=text=>'<div class="eyebrow"><i class="stripes"></i>'+text+'</div>';
@@ -110,13 +150,13 @@ const iconBtn=(id,name,icon)=>'<button class="icon" data-do="'+id+'" aria-label=
 const key=k=>'<kbd>'+k+'</kbd>';
 const primary=(id,txt,ico='race')=>'<button class="primary nav" data-do="'+id+'"><span>'+ic(ico)+'<b>'+txt+'</b></span></button>';
 const choices={
- track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,10]],skill:['AI difficulty',['Rookie','Sport','Expert','Elite']],ai:['AI opponents',[0,3,5,7,9]],
+ car2:['P2 car',CARS.map(c=>c.name)],guide:['Safety car',['Off','BMW M4 CSL','AMG GT']],cupcar:['Your car',GRID.map(i=>CARS[i].name)],pits:['Pit stop',['Off','On']],plan:['Box on lap',[]],track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,7,9,10]],skill:['AI difficulty',['Rookie','Sport','Expert','Elite']],ai:['AI opponents',[0,3,5,7,9]],
  motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],auto:['Automatic gas',['Off','On']],touch:['Touch controls',['Auto','Slide','Buttons','Off','Tilt']],slot:['Active driver',[]],car:['Your car',CARS.map(c=>c.name)]
 };
 const trackLine=t=>mapSVG(t)+'<span class="what"><b>'+t.name+'</b>'+locationLabel(t)+'</span>';
 function row(k){
  if(k==='track')return '<button class="nav row trackrow" data-do="tracks">'+trackLine(tracks[page==='online'&&net?.room?net.room.opts.track:cfg.track])+'<span class="value">Change '+ic('next')+'</span></button>';
- let [name,list]=choices[k],val=k==='car'?CARS[driver(0).car].name:k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
+ let [name,list]=choices[k],val=k==='car2'?CARS[driver(1).car].name:k==='cupcar'?CARS[cupCar()].name:k==='plan'?schedule(cfg.laps,cfg.plan):k==='car'?CARS[driver(0).car].name:k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
  return '<button class="nav row" data-do="choice" data-key="'+k+'">'+name+'<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+val+'<span>'+ic('next')+'</span></span></button>';
 }
 const rows=arr=>'<div class="rows">'+arr.map(row).join('')+'</div>';
@@ -160,12 +200,14 @@ function show(pageName,index=0){
  utilities();footer();display.sync();
  let html='';
  if(page==='home'){
-  html='<section class="home">'+light('Main menu')+'<div class="menu">'+modes.map((m,i)=>'<button class="tile nav" data-do="mode" data-num="'+i+'"><span>'+ic(images[i])+'<b>'+m+'</b></span></button>').join('')+'</div></section><button id="feature" data-do="circuits" title="Choose circuit">'+mapSVG(t)+'<span class="feature-line"></span><span><span class="sport">'+t.name+'</span>'+locationLabel(t)+'</span></button>';
+  html='<section class="home">'+light('Main menu &nbsp; / &nbsp; v8 preview')+'<div class="menu">'+modes.map((m,i)=>'<button class="tile nav" data-do="mode" data-num="'+i+'"><span>'+ic(images[i])+'<b>'+m+'</b></span></button>').join('')+'</div></section><button id="feature" data-do="circuits" title="Choose circuit">'+mapSVG(t)+'<span class="feature-line"></span><span><span class="sport">'+t.name+'</span>'+locationLabel(t)+'</span></button>';
+ }else if(page==='cup'){html=cupPage();
+ }else if(page==='multi'){html=hub();
  }else if(page==='setup'){
   const trial=cfg.mode===1,duo=cfg.mode===2;
-  let opts=trial?['track','car','laps','ghost','assist']:['track','car','laps','ai',...(cfg.ai?['skill']:[]),'assist'];if(touchMode()!==3)opts.push('auto','touch');
+  let opts=trial?['track','car','laps','ghost','assist']:['track','car',...(duo?['car2']:[]),'laps',...pitKeys(),'guide','ai',...(cfg.ai?['skill']:[]),'assist'];if(touchMode()!==3)opts.push('auto','touch');
   const tip=touchMode()!==3?(duo?'One driver per half. ':'')+['','Slide your left thumb anywhere on the left half to steer. ','Hold the arrow buttons to steer. ','','Tilt the phone to steer. '][touchMode()]+(cfg.auto?'The gas is automatic. Hold Brake with your right thumb.':'Hold Gas and Brake with your right thumb.')+' Hold ERS for boost.':duo?'Local split screen. '+escape(driver(0).name)+' uses WASD and '+escape(driver(1).name)+' uses the arrow keys. One gamepad controls Player 2.':trial?'Set a personal best and race your saved ghost on this circuit. '+assistTips[cfg.assist]:assistTips[cfg.assist];
-  html=pane('Race setup',duo?'Multiplayer':modes[cfg.mode],rows(opts)+'<p class="tip">'+tip+'</p>'+primary('start',duo?'Start split screen':'Start race')+(duo?'<div class="rows" style="margin-top:.7em">'+action('online','Play online (own screens)')+'</div>':''))+
+  html=pane('Race setup',duo?'Split screen':modes[cfg.mode],rows(opts)+(trial?'':pitText())+'<p class="tip">'+tip+'</p>'+primary('start',duo?'Start split screen':'Start race'))+
   '<aside class="side place '+t.look.sky+'">'+mapSVG(t,true)+locationLabel(t)+'<h2>'+t.name+'</h2><div class="sub">'+t.theme+' &nbsp; / &nbsp; '+t.time+'</div><div class="line">Best lap <span class="big-time">'+fmt(saved().time)+'</span></div></aside>';
  }else if(page==='tracks'){
   const kinds=[['all','All'],['day','Daytime'],['night','Night'],['street','City'],['short','Short']],city=t=>t.look.homes!=='villa',ok=t=>({all:true,night:t.look.night,day:!t.look.night,street:city(t),short:t.km<4.6})[filter];
@@ -178,18 +220,18 @@ function show(pageName,index=0){
   html=pane('Graphics','Visual effects','<p class="tip" style="margin:0 0 1em">Switch each effect on or off. Pause a race to compare them live. The Performance level, and Adaptive on slower devices, may skip some to keep the game smooth.</p><div class="rows fx">'+EFFECTS.map(([k,n,d])=>'<button class="nav row" data-do="fx" data-key="'+k+'" aria-pressed="'+!!on[k].value+'"><span>'+n+'<small>'+d+'</small></span><span class="switch"></span></button>').join('')+'</div>'+primary('back','Done','settings'),'effects');
  }else if(page==='garage'||page==='profile'){
   const d=drivers[editor],profile=page==='profile';
-  let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="label first">Car</div><div class="garagecars">'+CARS.map((c,i)=>'<button class="nav carpick'+(d.car===i?' chosen':'')+'" data-do="pickcar" data-num="'+i+'"><b>'+c.name+'</b><small>'+c.about+'</small></button>').join('')+'</div><div class="stats">'+RATINGS.map(([k,n])=>{const v=rating(CARS[d.car],k);return '<div><span>'+n+'</span><i style="--v:'+v*10+'%"></i><b>'+v+'</b></div>'}).join('')+'</div><div class="label">Paint</div><div class="swatches"><button class="nav swatch team '+(d.paint?'':'chosen')+'" data-do="team">Team</button>'+colours.map((v,i)=>'<button class="nav swatch '+(d.paint&&d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div>';
-  html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet')+'<p class="tip credits">3D models from Sketchfab, CC BY 4.0, changed for this game: Dave Love SketchFab, amogusstrikesback2 (McLaren), Mpgs Studios (BMW), SDC PERFORMANCE (steering wheel). Unofficial, not connected with Formula 1 or any team.</p>','garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">'+CARS[d.car].name+' &nbsp; / &nbsp; Drag to rotate</p></aside>';
+  let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="label first">11 teams &nbsp; / &nbsp; 2 special cars</div><div class="garagecars">'+[...GRID,5,6].map(i=>{const c=CARS[i];return '<button style="--ink:'+(c.body||colours[c.color])+'" class="nav carpick'+(d.car===i?' chosen':'')+'" data-do="pickcar" data-num="'+i+'"><b>'+c.name+'</b><small>'+c.about+'</small></button>'}).join('')+'</div><div class="stats">'+RATINGS.map(([k,n])=>{const v=rating(CARS[d.car],k);return '<div><span>'+n+'</span><i style="--v:'+v*10+'%"></i><b>'+v+'</b></div>'}).join('')+'</div><div class="label">Paint</div><div class="swatches"><button class="nav swatch team '+(d.paint?'':'chosen')+'" data-do="team">Team</button>'+colours.map((v,i)=>'<button class="nav swatch '+(d.paint&&d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div>';
+  html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet')+'<p class="tip credits">AMG GT by Ddiaz Design, simplified and recoloured for noncommercial use, CC BY-NC-SA 4.0. Other 3D models from Sketchfab, CC BY 4.0, changed for this game: Dave Love SketchFab, amogusstrikesback2 (McLaren), Mpgs Studios (BMW), SDC PERFORMANCE (steering wheel). Unofficial, not connected with Formula 1 or any team.</p>','garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">'+CARS[d.car].name+' &nbsp; / &nbsp; Drag to rotate'+(CARS[d.car].base?'<br>Preview livery on shared chassis':'')+'</p></aside>';
  }else if(page==='pause'){
   html=pane('Lap '+Math.min(race.laps,race.humans[0].lap+1)+' / '+race.laps+' &nbsp; '+race.track.name,online?'Race menu':'Paused',(online?'<p class="tip">The online race keeps running while this menu is open.</p>':'')+primary('resume','Resume','play')+'<div class="rows" style="margin-top:1em">'+replayLink()+(online?'':action('restart','Restart race'))+action('controls','Controls')+action('settings','Settings')+action('home','Exit to main menu')+'</div>');
  }else if(page==='report'){
   html=pane(race.track.name+' / Race data','Lap analysis',race.humans.map(analysis).join('')+primary('back','Results','race'),'report');
  }else if(page==='results'){
   const c=race.humans[0],title=race.trial?'Time trial':race.duo?escape(race.humans.slice().sort((a,b)=>a.finish-b.finish)[0].name)+' wins':c.rank===1?'Victory':'Finished P'+c.rank;
-  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="board2"><div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div></div><div class="next2">'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+(rivals().length?action('watch','Watch the others race <span class="value">'+rivals().length+' still driving '+ic('next')+'</span>'):'')+replayLink()+(race.humans.some(c=>c.times.length)?action('report','Lap analysis '+ic('next')):'')+action('home','Main menu')+'</div></div>','results');
+  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="board2"><div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div></div><div class="next2">'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):race.cfg.field?primary('standings','Standings','record'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+(rivals().length?action('watch','Watch the others race <span class="value">'+rivals().length+' still driving '+ic('next')+'</span>'):'')+replayLink()+(race.humans.some(c=>c.times.length)?action('report','Lap analysis '+ic('next')):'')+action('home','Main menu')+'</div></div>','results');
  }
  area.innerHTML=html;
- if(!same){area.scrollTop=0;area.classList.remove('fwd','rev');void area.offsetWidth;area.classList.add(moved<0?'rev':'fwd')}
+ if(!same){$('.qrbig')?.close();area.scrollTop=0;area.classList.remove('fwd','rev');void area.offsetWidth;area.classList.add(moved<0?'rev':'fwd')}
  if(scrollOffset&&$('.pane'))$('.pane').scrollTop=scrollOffset;
  if($('#showcar'))garage();else studio=null;
  select(index,false);
@@ -206,7 +248,10 @@ function select(i,sfx=true){
 }
 function change(k,dir){
  let list=choices[k][1];
- if(k==='car'){const d=driver(0);d.car=mod(d.car+dir,CARS.length);save();if(net?.room)net.send({t:'driver',...me()});return show(page,focus)}
+ if(k==='cupcar'){driver(0).car=GRID[mod(GRID.indexOf(cupCar())+dir,GRID.length)];save();return show(page,focus)}
+ if(k==='plan'){cfg.plan=mod(schedule(cfg.laps,cfg.plan)-2+dir,cfg.laps-2)+2-Math.floor(cfg.laps/2);save();return show(page,focus)}
+ if(k==='laps')cfg.plan=0;
+ if(k==='car'||k==='car2'){const d=driver(k==='car2'?1:0),list=[...GRID,5,6];d.car=list[mod(list.indexOf(d.car)+dir,list.length)];save();if(net?.room)net.send({t:'driver',...me()});return show(page,focus)}
  if(k==='laps'||k==='ai'){
   if(k==='ai'&&cfg.mode===0)list=list.slice(1);
   cfg[k]=list[mod(list.indexOf(cfg[k])+dir,list.length)];
@@ -236,7 +281,7 @@ function leave(){
  if(page==='tracks')return show(trackFrom,0);
  if(page==='effects')return show('settings',2);
  if(page==='controls'||page==='settings'||page==='profile')return show(prev,prevFocus);
- if(page==='online'){net?.close();return show('setup')}
+ if(page==='online'||page==='setup'&&cfg.mode===2){net?.close();wait=netError='';stages.forEach(clearTimeout);return show('multi')}
  if(page==='garage'&&garageFrom){const to=garageFrom;garageFrom='';return show(to,0)}
  if(page!=='home')home();
 }
@@ -260,7 +305,9 @@ function perform(btn,dir=1){
  audio.unlock();
  if(a!=='select')audio.blip(770,.046);
  if(a==='mode'){
-  if(n===3){editor=cfg.slot;garageFrom='';show('garage',editor)}
+  if(n===4)show('cup');
+  else if(n===2){cfg.mode=2;show('multi')}
+  else if(n===3){editor=cfg.slot;garageFrom='';show('garage',editor)}
   else{cfg.mode=n;if(n===0&&!cfg.ai)cfg.ai=7;save();show('setup')}
  }else if(a==='tracks'||a==='circuits'){
   if(page==='online'&&!net?.room?.host)return;
@@ -270,16 +317,31 @@ function perform(btn,dir=1){
  else if(a==='filter'){filter=btn.dataset.key;show('tracks',0)}
  else if(a==='pick'){cfg.track=n;save();if(trackFrom==='online')net?.send({t:'options',...roomOptions()});show(trackFrom,0)}
  else if(a==='invite')sendInvite();
+ else if(a==='qr')expandQR();
+ else if(a==='resetcup'){
+   if(seasons[cfg.slot]?.round===CALENDAR.length||confirm('Clear your saved championship and start over?')){seasons[cfg.slot]=null;save();show('cup')}
+ }
+ else if(a==='round'){
+   const season=seasons[cfg.slot]||={...newSeason({...driver(0),paint:0},cfg.laps,cfg.laps>=5?cfg.pits:0,cfg.skill,cfg.plan),guide:cfg.guide};
+   if(season.round<CALENDAR.length){save();startRace(season)}
+ }
+ else if(a==='standings'){endRace();show('cup')}
+ else if(a==='split'){cfg.mode=2;show('setup')}
+
  else if(a==='select')perform($$('.nav')[focus]);
  else if(a==='back')leave();
  else if(a==='choice'){change(btn.dataset.key,dir);if(page==='online'&&btn.dataset.key!=='car')net?.send({t:'options',...roomOptions()})}
  else if(a==='effects')show('effects',0);
  else if(a==='fx'){const k=btn.dataset.key;on[k].value=on[k].value?0:1;cfg.fx[k]=on[k].value;save();btn.setAttribute('aria-pressed',!!on[k].value);if(paused&&race)renderer.draw(0)}
  else if(a==='online'){netError='';openRooms=[];show('online');connect({t:'list',...me()},'');wait=''}
- else if(a==='quick')connect({t:'quick',opts:roomOptions(),...me()},'Looking for a race…');
+ else if(a==='quick'||a==='create'){
+  net?.close();openRooms=[];netError='';cfg.mode=2;cfg.open=+(a==='quick');
+  wait=a==='quick'?'Looking for a race…':'Opening your room…';
+  show('online');connect({t:a,opts:roomOptions(),...me()},wait);
+ }
  else if(a==='joinroom')connect({t:'join',code:btn.dataset.code,...me()},'Joining…');
- else if(a==='create')connect({t:'create',opts:roomOptions(),...me()});
- else if(a==='join'){const code=codeText=$('#roomcode').value.trim().toUpperCase();if(code.length!==4){if(isTouchScreen())return keypad();toast('Enter the 4 letter room code');return}connect({t:'join',code,...me()},'Joining…')}
+
+ else if(a==='join'){const code=codeText=$('#roomcode').value.trim().toUpperCase();if(!/^[A-Z]{4}$/.test(code)){if(isTouchScreen())return keypad();toast('Enter the 4 letter room code');return}connect({t:'join',code,...me()},'Joining…')}
  else if(a==='netstart')net.send({t:'start'});
  else if(a==='netlobby')net.send({t:'lobby'});
  else if(a==='full')fullscreen();
@@ -293,7 +355,7 @@ function perform(btn,dir=1){
  else if(a==='code')keypad();
  else if(a==='use'){cfg.slot=editor;save();leave()}
  else if(a==='helpTab'){tab=n;show(page,n)}
- else if(a==='start'||a==='restart')startRace();
+ else if(a==='start'||a==='restart')startRace(a==='restart'&&race?.cfg.field?seasons[cfg.slot]:null);
  else if(a==='replay')openReplay();
  else if(a==='report')show('report');
  else if(a==='watch')watch();
@@ -312,6 +374,7 @@ ui.addEventListener('pointermove',e=>{
 });
 ui.addEventListener('focusin',e=>{if(e.target.classList.contains('nav'))select($$('.nav').indexOf(e.target),false)});
 ui.addEventListener('input',e=>{
+ if(e.target.id==='roomcode')codeText=e.target.value=e.target.value.toUpperCase().replace(/[^A-Z]/g,'');
  if(e.target.id==='playername'){
   const name=e.target.value.trim().slice(0,13);drivers[editor].name=name||'Driver 0'+(editor+1);
   $$('.tab')[editor].textContent=drivers[editor].name;$('#showcar').nextElementSibling.textContent='#'+drivers[editor].num+'   '+drivers[editor].name;utilities();save();
@@ -359,6 +422,7 @@ window.addEventListener('keydown',e=>{
    return;
  }
  if(e.target.tagName==='INPUT'){
+   if(k==='Enter'&&e.target.id==='roomcode'){e.preventDefault();perform($('[data-do=join]'));return}
    if(k==='Enter'||k==='Escape'){e.target.blur();select(focus+1);e.preventDefault()}return;
  }
  if(menuPad){menuPad=false;footer()}
@@ -556,8 +620,8 @@ async function enter(next){
  if(!renderer)renderer=new Renderer();
  const show2=p=>{progress(next.track,p);report(p*.98)};
  show2(.05);loadList();await breathe();
- renderer=await raceRenderer(renderer,[...new Set(next.cars.filter(c=>c.human&&(!isPhone()||next.humans.includes(c))).map(c=>c.car))],p=>show2(.05+p*.3));
- if(!renderer.r)await outside('3d');
+ renderer=await raceRenderer(renderer,[...new Set(next.cars.filter(c=>c.human&&(!isPhone()||next.humans.includes(c))).map(c=>c.car))],p=>show2(.05+p*.3),next.trial?0:next.cfg.guide);
+ if(!renderer.r)await outside('3d',next.track);
  renderer.onlost=()=>{if(playback)playback.action('exit');if(page==='race')pause();toast('Graphics were reset by the device. Restoring…')};
  renderer.onrestored=()=>{if(race){renderer.cubes=renderer.post=null;renderer.prepare($('#scene'),race);renderer.draw(0);toast('Graphics restored')}};
  $('#art').hidden=true;game.hidden=false;game.classList.remove('paused');
@@ -573,14 +637,17 @@ async function enter(next){
  }
  paused=false;show('race');renderer.draw(0);hud.draw(0,true);lastFrame=performance.now();progress(null);
 }
-async function startRace(){
+async function startRace(season=null){
  if(busy||online)return;
  busy=true;finishedAt=0;dropReplay();
  try{
   audio.unlock();audio.silence();clearInputs();
   if(!upright)display.landscape();
   if(touchMode()===4)tilt.start().then(ok=>setTimeout(()=>{if(!ok||!tilt.seen){cfg.touch=0;save();if(page==='race')raceButtons();toast('No tilt sensor here. Slide your thumb to steer.')}},2500));
-  await enter(new Race(cfg,[driver(0),driver(1)],saved().frames?saved():null));
+  if(season){
+   const {field,round,laps,pits,skill,plan}=season;
+   await enter(new Race({...cfg,field,round,laps,pits,skill,plan,guide:season.guide,ai:10,mode:0,track:CALENDAR[round]},[season.driver]));
+  }else await enter(new Race(cfg,[driver(0),driver(1)],saved().frames?saved():null));
  }catch(err){console.error(err);progress(null);home();toast('Could not start the circuit. Reload and try again.')}
  finally{busy=false}
 }
@@ -645,6 +712,7 @@ function finish(){
   if(race.trial&&race.bestRun&&(!record.ghostTime||race.bestRun.time<record.ghostTime)){record.frames=race.bestRun.frames;record.ghostTime=race.bestRun.time}
   records[key]=record;
  }
+ if(race.cfg.field)recordResult(seasons[cfg.slot],race.cfg.round,race.order);
  save();
  // Finished before the others online? Follow them until the last one is home.
  if(online&&!race.done&&rivals().some(c=>c.human))return watch();
@@ -740,11 +808,11 @@ function watchBar(){
 function dropReplay(){if(playback){playback.el.remove();playback=null;if(renderer)renderer.race=race}}
 
 // ---- Every page has its own address, so the browser's back and forward buttons work and pages can be linked.
-const slug=t=>t.name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),modePaths=['quick-race','time-trial','multiplayer'];
+const slug=t=>t.name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),modePaths=['quick-race','time-trial','split-screen'];
 function address(){
- return {home:'/',setup:'/'+modePaths[cfg.mode],tracks:'/circuits',online:net?.room?'/online/'+net.room.code.toLowerCase():'/online',garage:'/garage',profile:'/drivers',settings:'/settings',effects:'/settings/effects',controls:'/controls',results:'/results',report:'/results/analysis',replay:'/replay'}[page]||'/race/'+slug(race?.track||tracks[cfg.track]);
+ return {home:'/',cup:'/championship',multi:'/multiplayer',setup:'/'+modePaths[cfg.mode],tracks:'/circuits',online:net?.room?'/online/'+net.room.code.toLowerCase():'/online',garage:'/garage',profile:'/drivers',settings:'/settings',effects:'/settings/effects',controls:'/controls',results:'/results',report:'/results/analysis',replay:'/replay'}[page]||'/race/'+slug(race?.track||tracks[cfg.track]);
 }
-const titles={home:'Apex GP',setup:'Race setup',tracks:'Circuits',online:'Online race',garage:'Garage',profile:'Drivers',settings:'Settings',effects:'Visual effects',controls:'Controls',results:'Results',report:'Lap analysis',replay:'Replay',race:'Race',pause:'Paused',watch:'Watching'};
+const titles={cup:'Championship',multi:'Multiplayer',home:'Apex GP',setup:'Race setup',tracks:'Circuits',online:'Online race',garage:'Garage',profile:'Drivers',settings:'Settings',effects:'Visual effects',controls:'Controls',results:'Results',report:'Lap analysis',replay:'Replay',race:'Race',pause:'Paused',watch:'Watching'};
 function route(){
  const p=address();moved=1;
  if(page!=='home')document.title=titles[page]+' · Apex GP';else document.title='Apex GP';
@@ -761,10 +829,12 @@ function visit(p){
  if(race&&(a==='results'||a==='replay')&&race.classified)return show(b==='analysis'?'report':'results');
  if(race&&['settings','controls'].includes(a)&&page!=='race')return show(b==='effects'?'effects':a);
  if(race||net?.room&&a!=='online'){net?.close();endRace()}
+ if(a==='championship')return show('cup');
+ if(a==='multiplayer'){cfg.mode=2;return show('multi')}
  if(modePaths.includes(a)){cfg.mode=modePaths.indexOf(a);return show('setup')}
  if(a==='race'){const i=tracks.findIndex(t=>slug(t)===b);if(i>=0)cfg.track=i;cfg.mode=0;if(!cfg.ai)cfg.ai=7;return show('setup')}
  if(a==='circuits'){trackFrom='setup';filter='all';return show('tracks',cfg.track)}
- if(a==='online'&&!b&&net?.room)net.close();
+ if(a==='online'&&!b&&net?.room){net.close();wait=''}
  if(a==='online'){if(/^[a-z]{4}$/.test(b||'')&&!net?.room)return joinRoom(b.toUpperCase());return perform({dataset:{do:'online'}})}
  if(a==='garage'||a==='drivers'){editor=cfg.slot;prev='home';prevFocus=0;return show(a==='garage'?'garage':'profile',editor)}
  if(a==='settings'||a==='controls'){prev='home';prevFocus=0;return show(b==='effects'?'effects':a,a==='controls'?tab:0)}
@@ -774,6 +844,7 @@ window.addEventListener('popstate',()=>{
  const p=location.hash.slice(1);if(!p.startsWith('/')||p===trail.at(-1))return;
  // Going back during a race opens the race menu first, so a stray swipe never throws a race away.
  if(page==='race'||busy){try{window.history.pushState(null,'','#'+trail.at(-1))}catch{}if(!busy)pause();return}
+ if(page==='online'&&p!=='/online'&&!net?.room){net?.close();stages.forEach(clearTimeout);wait=''}
  const k=trail.lastIndexOf(p);if(k>=0)trail.length=k+1;else trail.push(p);
  popping=true;try{if(playback){playback.action('exit');if(address()===p)return}visit(p)}finally{popping=false}
 });
@@ -793,7 +864,7 @@ for(const e of ['resize','orientationchange'])window.addEventListener(e,()=>{tur
 
 // ---- When the app this page was opened in cannot show 3D or full screen, say so and offer the real browser.
 let told=false;
-function outside(why){
+function outside(why,loadingTrack){
  if(why==='3d'&&told||!isTouchScreen()&&why!=='3d')return Promise.resolve();
  if(why==='3d')told=true;progress(null);
  return new Promise(done=>{
@@ -802,7 +873,7 @@ function outside(why){
   document.body.append(d);
   d.querySelector('.no').onclick=()=>d.close();
   if(web)d.querySelector('.copy').onclick=async e=>{try{await navigator.clipboard.writeText(location.origin+location.pathname);e.target.textContent='Copied'}catch{e.target.textContent=location.host+location.pathname}};
-  d.onclose=()=>{d.remove();if(why==='3d')progress(race?.track||tracks[cfg.track],.3);turnCheck();done()};
+  d.onclose=()=>{d.remove();if(why==='3d')progress(loadingTrack||race?.track||tracks[cfg.track],.3);turnCheck();done()};
   if(d.showModal)d.showModal();else d.setAttribute('open','');
  });
 }
@@ -821,7 +892,7 @@ function keypad(){
 // Typing a name in landscape: lift the field above the keyboard.
 document.addEventListener('focusin',e=>{if(isPhone()&&e.target.id==='playername')e.target.closest('label').classList.add('typing')});
 document.addEventListener('focusout',e=>e.target.closest?.('label')?.classList.remove('typing'));
-const joinRoom=code=>{show('online');connect({t:'join',code,...me()},'Joining room '+code+'…')};
+const joinRoom=code=>{cfg.mode=2;codeText=code;show('online');connect({t:'join',code,...me()},'Joining room '+code+'…')};
 const first=location.hash.slice(1);
 try{window.history.replaceState(null,'',location.pathname+location.search+'#/')}catch{}
 show('home');requestAnimationFrame(loop);

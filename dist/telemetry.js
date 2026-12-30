@@ -15,6 +15,26 @@ export function proximity(r,c){
  }
  return levels;
 }
+// Top-down diagram driven by simulation time, so pausing also stops the wheel change.
+function serviceBoard(h,c){
+ h.box.classList.add('withPit');const a=h.pit=document.createElement('div');a.className='pitstatus';h.box.querySelector('.left .topbox').after(a);
+ const v=h.service=document.createElement('div');v.className='pitview';v.hidden=true;h.box.append(v);
+ const wheels=[-1,1].map(k=>[66,187].map(x=>'<g transform="translate('+x+' 60) scale(1 '+k+')"><path d="M0 12v28" stroke="#aab9b9" stroke-width="3"/><g class="tyreset"><rect x="-13" y="23" width="26" height="16" rx="3" fill="#15191d" stroke="#f3c94c" stroke-width="2"/><circle cy="45" r="6" fill="#ddd"/></g></g>').join('')).join('');
+ v.innerHTML='<small>PIT LANE</small><svg viewBox="0 0 248 120"><path fill="#243841" d="M0 0h248v120H0z"/><path fill="none" stroke="#cee6e7" stroke-width="2" d="M21 12h206v96H21ZM0 60h21m206 0h21"/><g fill="'+colours[c.color]+'" stroke="#020e16" stroke-width="2"><path d="M32 54h60l19-17h45l42 17h14v12h-14l-42 17h-45L92 66H32z"/><path d="M30 24h14v72H30zM206 32h13v56h-13z"/></g><ellipse cx="111" cy="60" rx="15" ry="10" fill="#090e14"/><circle cx="116" cy="60" r="6" fill="white"/>'+wheels+'</svg><strong></strong>';
+ h.sets=v.querySelectorAll('.tyreset');h.timeLeft=v.querySelector('strong');
+}
+function showStop(h,c,lap){
+ if(!h.pit)serviceBoard(h,c);
+ const t=c.pit?.t;
+ const status='<b>Tyres '+Math.round(100*c.tyre)+'%</b>'+(c.pit?'Auto pit':c.served?'Stop complete':lap===c.boxLap?'Box this lap':'Box on lap '+c.boxLap);
+ if(h.lastPit!==status){h.lastPit=status;h.pit.innerHTML=status}
+ h.service.hidden=!c.pit;
+ if(c.pit){
+   const u=clamp((t-5)/2.4,0,1);
+   h.sets.forEach(g=>{g.setAttribute('transform','translate(0 '+(14*Math.sin(u*Math.PI))+')');g.firstChild.setAttribute('stroke',u>.5?'#7af7c2':'#f3c94c')});
+   h.timeLeft.textContent=t<5?'Entry · '+(5-t).toFixed(1)+' s':t<7.4?'Tyres · '+(7.4-t).toFixed(1)+' s':'Exit · '+(12.4-t).toFixed(1)+' s';
+ }
+}
 export class HUD {
  constructor(el,race){
    this.r=race;this.time=this.slow=0;this.turns=corners(race.track);
@@ -89,6 +109,7 @@ export class HUD {
      });
      set(h.pos,r.trial?'<label>Time trial</label>':'<label>'+(r.duo?'P'+(i+1)+' · ':'')+'Pos</label><b>'+c.rank+'</b><small> / '+r.total+'</small>');
      set(h.lap,'<label>Lap</label><b>'+lap+'</b><small> / '+r.laps+'</small>');
+     if(c.boxLap)showStop(h,c,lap);
      h.timer.textContent=c.finish?fmt(c.last):fmt(Math.max(.00001,cur));
      if(!r.duo){
        if(slow){
@@ -96,7 +117,7 @@ export class HUD {
         const from=clamp(c.rank-4,0,Math.max(0,r.order.length-7)),rows=r.order.filter(o=>!o.gone).slice(from,from+7);
         set(h.board,r.trial?'<div>Last <b>'+fmt(c.last)+'</b></div>':rows.map(o=>{
          const g=(c.s-o.s)/Math.max(18,(o.rank<c.rank?c:o).v);
-         return '<div class="entry '+(o===c?'me':'')+(o.away?' away':'')+'" style="--col:'+colours[o.color]+'"><b>'+o.rank+'</b><span>'+(o.human&&o!==c?'● ':'')+esc(o.name)+'</span><span>'+(o.finish?'Done':o===c?'You':o.away?'Offline':r.t<4?'':gapText(g))+'</span></div>'}).join(''));
+         return '<div class="entry '+(o===c?'me':'')+(o.away?' away':'')+'" style="--col:'+colours[o.color]+'"><b>'+o.rank+'</b><span>'+(o.human&&o!==c?'● ':'')+esc(o.name)+'</span><span>'+(o.finish?'Done':o.pit?'PIT':o===c?'You':o.away?'Offline':r.t<4?'':gapText(g))+'</span></div>'}).join(''));
        }
        [...h.sectors.children].forEach((e,k)=>e.className=(h.result?.[k]&&(k<h.mark||h.wipe>r.t)?h.result[k]:k===h.mark&&r.count<=0?'now':''));
        const ctx=h.map;ctx.clearRect(0,0,560,400);ctx.drawImage(this.base,0,0);

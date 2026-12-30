@@ -1,133 +1,85 @@
-# Apex GP · Version 7
+# Apex GP v8 preview
 
-## Quick start
+This private, noncommercial build is based on the supplied v7 game. The live v7 address has not been changed. Everyone in a room should use this same preview.
 
-Open `Apex-GP-v7-Play.html` in a recent desktop browser for solo play, split screen or online rooms. This one file contains the whole game. Choose the Node launcher below for web app installation, or editing. In a room, everyone should run the same version.
+## Play now
 
-## What's new in version 7
+Open `Apex-GP-v8-Preview.html` in a recent desktop browser for a self-contained game. The single file includes the graphics, models, fonts, code and notices. For QR invitations or a persistent address for local saves, use the launcher below.
 
-- **Choose your car.** Ferrari SF-26, Mercedes W17, Red Bull RB22, Audi R26, Cadillac MAC-26, McLaren MP4-X and Hispania F110. Pick one in the Garage, before a race or in an online room. Each has its own top speed, acceleration, cornering, braking and battery. Over a lap they are within about 0.7% of each other, so any car can win.
-- **Team paint or your own colour.** AI drivers use the different cars too, and a safety car leads the field away.
-- **Everyone starts together online.** A loading page shows each driver's progress. The lights start when all are ready, or after 30 seconds.
-- **A silent player no longer freezes the race.** The car keeps rolling and others can drive through it until the connection is back.
-- **Steadier relay.** Joining explains each step, and messages travel over two relay services at once.
-- **Phones.** Lighter menus, a room code keypad instead of the phone keyboard, a clear results page, and more contrast under grey skies.
-- **Faster guided driving**, and AI drivers go around a stopped car.
+- For two people on one device, select **Multiplayer → Local split screen**. Select the car for each driver. Use WASD for Player 1 and the arrow keys for Player 2. One connected gamepad controls Player 2.
+- For a phone, slide your left thumb to steer and press Brake with your right. Automatic throttle, other input options and assists are in Settings.
+- For a quick pit test, select **Quick race**, set **5 laps**, switch **Pit stop** to **On** and keep **Box on lap** at **2**. Guided assists make it easier to watch the sequence.
+- For a five-round season, choose **Championship**. Pick a 2026 team and review the settings before starting. The game saves your standings after each completed round in that browser for the selected local profile. Continue at the same address in the same browser with local storage enabled.
 
-Everyone in a room needs version 7.
+## Host a room with a QR code
 
-## Version 6.1
+1. Extract the ZIP. In the Apex-GP folder containing `start.mjs`, use Node.js 22 or later to run `node start.mjs --lan`. No package installation is required.
+2. Open the address printed for **other players on your Wi-Fi** on the host computer too. It will look like `http://192.168.1.22:8000/`. Your actual address will vary. A file address or 127.0.0.1 only works on the local device so the game hides QR invitations there.
+3. Select **Multiplayer → Create a room**. Tap the QR code to enlarge it. A guest on the same Wi-Fi can scan it with the phone camera and open the link to join the room. Alternatively the guest can open the same Wi-Fi address and use **Join a room** with the four letters. The code is generated on the host device.
+4. Wait for the drivers to appear. The host sets the circuit, lap count, pit strategy, safety car and AI. Start the race. Leave the terminal open until everyone is done, then press Ctrl+C.
 
-- **Online rooms work between networks that block direct links**, such as mobile data and hostel or office Wi-Fi. The game tries a direct link first and switches to an internet relay after three seconds. 
-- **Flyby and Aerial replay cameras** glide with the car. They no longer cut or swap sides.
-- The loading bar moves again.
+Use a trusted Wi-Fi network that permits connections between devices. The local launcher uses HTTP. To test on one computer, run `node start.mjs` and use the printed loopback address. For a hosted build, QR codes require a URL the other players can reach. A shared web address with a WebSocket server can serve drivers outside the local network.
 
-## Version 6
+The room supports up to 8 people and up to 12 cars including AI. Quick Match searches for an open game. Anyone with a valid invite can join an available seat. File or static-host play can use the inherited public peer discovery and relay services for online racing. Availability varies by network. Use nicknames because driver names and positions can pass through public services.
 
-- **Every page has its own address**, such as `#/circuits` or `#/race/monte-carlo`. The browser's back and forward buttons work. Going back during a race opens the race menu first.
-- **Landscape first on phones.** Held upright, the game shows a rotate animation. Rotate for me turns the picture where the browser allows it. Stay upright keeps the portrait layout.
-- **Easier phone driving.** Gas is automatic, Brake covers the right side, and the steering centre follows your thumb. Guided assists are the phone default. Settings has arrow buttons, tilt steering and manual gas.
-- **3D on more phones.** The game now also runs in 3D on WebGL 1. If an in-app window blocks 3D completely, the game says so and offers to open Chrome.
-- **Full screen safety.** Some in-app windows show black in full screen. The first time, full screen switches itself off after six seconds unless you tap.
-- **Replay** covers the last 90 seconds, has its own button during the race, and works after online races.
-- **Watch the others.** Finish an online race early and you follow the drivers still racing. Switch driver and camera, or go to the results.
-- **Softer crashes.** The car in front is nudged, not launched. Walls no longer throw you back across the road.
-- **Heat haze is back** above hot tarmac, behind rivals and behind your own exhaust. ERS and downshifts show flame. Settings → Visual effects switches haze off.
-- **New teal and orange look**, with a ray-traced menu picture of the car.
+## Pit strategy
 
-From version 5: 26 circuits, the real car and wheel models, and online racing over the internet.
+Pit stops default to Off. The option appears in races of 5, 7, 9 or 10 laps. Short races and time trials bypass the feature. On enables tyre wear and one automatic stop for each driver. Wear gradually affects grip and acceleration. The host selects one lap for the human players, from lap 2 through the penultimate lap. The AI varies its stop by up to one lap within that window.
 
-### Instant replay controls
+The car spends 5 seconds entering, 2.4 seconds stationary for tyres, and 5 seconds leaving. The race clock continues for all 12.4 seconds. The car also covers some distance, so the net time lost depends on pace, tyre wear and track layout. The preview uses a guided path at the side of the circuit and an illustrated overhead service view. A separate 3D pit road and animated mechanics are future work.
 
-| Action | Keyboard | Standard gamepad |
+| Laps | Default pit lap | Extra race time in a guided Costa Veloce test |
 | --- | --- | --- |
-| Play or pause | Space | A |
-| Skip two seconds | Left or right arrow | D-pad left or right |
-| Change camera | C | Y |
-| Follow the next driver | D | X |
-| Change speed | S | RB |
-| Exit | Esc | B |
+| 5 | 2 | 12.11 s |
+| 7 | 3 | 12.48 s |
+| 9 | 4 | 12.86 s |
 
-Playback supports ¼×, ½×, 1× and 2× speed. WebGL 2 adds trackside Flyby and Aerial views to Chase, Cockpit and Nose.
+These tests compare the full stop and wear option against Off, with no opponents. They are examples from the game, not real-world timing data.
 
-## Run the game locally
+## Safety car
 
-1. Extract the ZIP. Open a terminal in the Apex-GP folder containing `start.mjs`.
-2. With Node.js 22 or newer installed, run `node start.mjs`.
-3. Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in your browser. Keep the terminal open while you play. Press Ctrl+C to stop the server.
+In race setup, choose **Off**, **BMW M4 CSL** or **AMG GT**. The selected car pulls away ahead of the grid during the opening sequence, for about seven seconds including the countdown. Time trials skip it. WebGL uses the 3D models. The flat view uses a simplified drawing. The BMW uses the existing v7 conversion of the same credited model. The AMG is a new lightweight conversion from the supplied archive. Model notices are in `dist/lib/AMG-LICENSE.txt`.
 
-The launcher listens only on your computer. To choose another port, run `node start.mjs 8081` and open the address it prints.
+## Championship and garage
 
-If you already have Python 3 installed, you can also run `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist` from this folder. On Windows with the Python launcher, replace `python3` with `py`. Use a local web server because browsers can block JavaScript modules when opening HTML files directly.
+One driver per team competes at Melbourne Lake, Monte Carlo, Silverstone, Monza Park and Yas Island. Each round awards 25, 18, 15, 12, 10, 8, 6, 4, 2 and 1 points to the top ten finishers. Ties are settled by the number of wins, then seconds and subsequent places. The championship runs locally. There is no career system or new dynamic rain simulation.
 
-## Play
+All 11 teams from the [2026 Formula 1 team list](https://www.formula1.com/en/teams) are selectable. Handling numbers are game tuning. The five v7 models are joined by six distinct paint and handling options that reuse those models.
 
-Use WASD or the arrow keys for a solo race. In local split screen, Player 1 uses WASD and Player 2 uses the arrows. Open Controls for the full keyboard, mouse and controller layouts.
-
-On touchscreens, slide your left thumb to steer and hold Brake with your right thumb. The gas is automatic unless you switch it off in Settings. Each split-screen player uses their own half.
-
-Driver profiles, settings and lap records are local to each browser and web address. Your online game saves stay on the original address.
-
-## Play online
-
-Up to 8 real drivers, each on their own device, plus AI (12 cars at most).
-
-1. Open Multiplayer, then Play online.
-2. Choose Create room. When the game is on a web address, Send invite link opens the room directly for your friends. Otherwise tell them the 4 letter code.
-3. Quick match pairs you with whoever else is waiting.
-
-**Over the internet.** This works from any static web host, from `node start.mjs`, and from `Apex-GP-v7-Play.html`. The browser of the player who creates the room runs it. Players connect directly to each other. The free public PeerJS service is used only to introduce them. If the player who created the room leaves, the race continues against AI. If a network blocks that, messages go through a free public MQTT service (EMQX, HiveMQ or Eclipse) instead. Those services are meant for light use and carry no guarantee. Driver names and car positions sent that way are not private. Set `globalThis.APEX_RELAY` to use your own service, or run your own server as described below.
-
-**Your own server.** Run `node start.mjs --lan` on one computer for a Wi-Fi game, or on any Node 22 host behind HTTPS (it reads `PORT`). The game detects it and uses it automatically.
-
-All players share one race clock. Dropped players keep their seat for 20 seconds. Impossible jumps and reports about other people's cars are ignored. There are no accounts: anyone with the code can join.
-
-## Edit the source
-
-All game files are editable directly in `dist/`. There is no compilation step or package installation. Save your edits and reload the browser.
-
-| File in dist/ | What to edit |
+| Entry | 3D body in this preview |
 | --- | --- |
-| index.html, style.css, mobile.css, phone.css | Layout, typography, mobile controls and safe areas |
-| replay.js, race.css | Replay recording, playback, proximity and analysis styles |
-| main.js | Menus, input bindings, settings, local profiles and race loop |
-| tracks.js | Circuit outlines and scenery styles |
-| simulation.js | Handling, AI drivers, scoring and lap timing |
-| cars.js | Names, colours and performance of the cars |
-| carmodel.js, car-*.bin, fleet.bin, wheel.bin, safety.bin | 3D cars (full and light versions), steering wheel and safety car |
-| garage.css | Garage, code keypad, loading and results pages |
-| formula.js | Simple car used if the models cannot load |
-| circuit.js, gantry.js | Terrain, road, kerbs, barriers, stands, trees, grass and buildings |
-| fx.js | Effect switches, graphics levels, paint, asphalt, leaf and shadow shaders |
-| sky.js, particles.js, post.js | Sky and lighting; smoke and ripples; sun rays, haze, blur and colour |
-| world.js | Renderer: cameras, reflections, shadow cascades and the frame itself |
-| net.js, relay.js, rooms-core.js, server/rooms.mjs | Online racing: connections, room rules, optional server |
-| mobile.js | Touch gestures, text selection and fullscreen handling |
-| telemetry.js, icons.js | Race dashboard, map, sound, symbols |
-| software.js, showroom.js | Fallback race and garage graphics for browsers without WebGL |
-| grid.webp, mountains.webp, rear.webp | Menu and race artwork |
-| lib/ | Bundled Three.js, fonts and third-party license notices |
+| Ferrari SF-26 | Ferrari |
+| Mercedes W17 | Mercedes |
+| Red Bull RB22 | Red Bull |
+| Audi R26 | Audi |
+| Cadillac MAC-26 | Cadillac |
+| McLaren MCL40 | Mercedes with McLaren colours |
+| Aston Martin AMR26 | Cadillac with Aston Martin colours |
+| Williams FW48 | Red Bull with Williams colours |
+| Alpine A526 | Ferrari with Alpine colours |
+| Haas VF-26 | Audi with Haas colours |
+| Racing Bulls VCARB 03 | Red Bull with Racing Bulls colours |
 
-## Graphics
+The MP4-X and Hispania F110 remain available outside Championship. Three potential replacements for later evaluation are [MCL40](https://sketchfab.com/3d-models/2026-mclaren-mcl40-96214ad5624f42a0861f77008f8d29e7), [AMR26](https://sketchfab.com/3d-models/2026-aston-martin-amr26-be9fbc27a1fd4e97ad4302f5aa5125d5) and [FW48](https://sketchfab.com/3d-models/2026-williams-fw48-4efa51e6d64a4192a83418f1b715c671). These are references only. No models from those links are bundled.
 
-Settings → Graphics picks Performance, Adaptive or High. Adaptive lowers resolution first, then effects, if the device cannot hold its frame rate. Settings → Visual effects switches each of the 11 effects on its own, also while a race is paused. The full 3D renderer uses WebGL 2. Devices with only WebGL 1, or without floating-point targets, get 3D without after-effects. A flat canvas view is the last resort.
+## Suggested next changes
 
-## Install and offline play (2.1)
+1. Add incident deployment in longer races. Use a local yellow for a spin. If a multi-car crash obstructs the racing line for several seconds, have the host call the safety car, show a yellow banner and prevent passes on track. Keep pits open and count any scheduled stop. Resume at the line after the obstruction clears, with a one-lap maximum for short events.
+2. Model a dedicated pit lane on one circuit first. Use the overhead view for the tyre change and a low exit camera when the jack drops. Keep the player's own camera active in the other half of split screen.
+3. Replace the six shared bodies as suitable source models become available. Test the full 11-car field on phones before offering a 22-car option.
 
-Host the `dist` folder over HTTPS. After one online visit the game works offline. On every release, change `VERSION` in `dist/sw.js`, and add any new file to `FILES` there.
+## Build and test
 
-## Test and host
-
-Run `npm test` from this folder to execute the race, scene, mobile, replay, timing, online, crash, phone driving and car balance checks. The online suite runs a temporary loopback room using real sockets and timers. Run `node standalone.mjs` to regenerate the offline file after editing the game. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
-
-To host a copy, upload the contents of `dist/` to a static web host and keep all subfolders intact. Serve the game over HTTPS for mobile use. The launcher and tests stay on your computer.
+Edit the game under `dist/`. Run `node standalone.mjs` from the project folder to refresh the HTML edition. The Node launcher serves `dist/` and the WebSocket endpoint in `server/`. Run `npm test` for race, circuit, mobile, multiplayer, pit, championship and asset checks. The QR payloads were separately decoded using ZBar. Browser checks used the flat renderer. Full WebGL appearance, physical controllers, phones and public internet races still need device testing.
 
 ## Credits
 
 - Cars by Dave Love SketchFab ([sketchfab.com/Tyler_Dave](https://sketchfab.com/Tyler_Dave)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): "2026 Ferrari SF-26", "2026 Mercedes W17", "2026 Redbull RB22", "2026 Audi R26", "2026 Cadillac MAC-26" and "2010 Hispania F110".
 - McLaren: "2016 mclaren mp4-x" by amogusstrikesback2 ([sketchfab.com/amogusstrikesback2](https://sketchfab.com/amogusstrikesback2)), CC BY 4.0.
 - Safety car: "BMW M4csl" by Mpgs Studios ([sketchfab.com/mpgs.studio](https://sketchfab.com/mpgs.studio)), CC BY 4.0.
-- All cars were changed for this game: reduced, sponsor logos, badges, driver names and numbers removed.
+- The v7 race models were reduced and had sponsor logos, badges, driver names and numbers removed.
+- [Mercedes-Benz AMG GT Black Series](https://sketchfab.com/3d-models/2021-mercedes-benz-amg-gt-black-series-df992f65277e4865a2531408a6f7c096) by Ddiaz Design. The adapted AMG geometry is distributed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). It was simplified, recoloured, re-encoded and fitted with a light bar. See the full model notices in `dist/lib/AMG-LICENSE.txt`.
+- QRCode for JavaScript by Kazuhiko Arase, MIT. Bundled for local generation. See `dist/lib/QR-LICENSE.txt`.
 - Steering wheel: based on "Race Steering wheel - Lamborghini Essenza SCV12" by SDC PERFORMANCE ([sketchfab.com/3Duae](https://sketchfab.com/3Duae)), CC BY 4.0. Badge and screen replaced, reduced.
 - Circuit outlines: [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT.
 - Menu picture: rendered for this game in Blender with the same car model, so the car credit applies to it too.

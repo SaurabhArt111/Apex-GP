@@ -1,0 +1,14 @@
+amg.bin — adapted from the uploaded 2021 Mercedes-Benz AMG GT Black Series
+by Ddiaz Design (https://sketchfab.com/ddiaz-design).
+https://sketchfab.com/3d-models/2021-mercedes-benz-amg-gt-black-series-df992f65277e4865a2531408a6f7c096
+The source metadata declares CC BY-NC-SA 4.0.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+The adapted geometry is distributed under CC BY-NC-SA 4.0. Changes for the
+noncommercial preview include reduced geometry, simplified materials, omitted
+interior, new colour scheme, compact mesh encoding and trackside light bar.
+No endorsement by the model author or manufacturer is implied.
+
+safety.bin — BMW M4csl by Mpgs Studios (https://sketchfab.com/mpgs.studio).
+https://sketchfab.com/3d-models/bmw-m4csl-b53782a00cc240a191d5d7d005af1423
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+The existing v7 reduced model with added safety lights is retained.

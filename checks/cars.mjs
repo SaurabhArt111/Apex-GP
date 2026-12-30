@@ -12,7 +12,7 @@ for(const t of list){
 const gap=sum.map(v=>v/list.length*100);assert(Math.max(...gap)-Math.min(...gap)<1.6,'car balance '+gap.map(v=>v.toFixed(2)));
 console.log('Lap time by car against the average: '+CARS.map((c,i)=>c.id+' '+(gap[i]>0?'+':'')+gap[i].toFixed(2)+'%').join(', '));
 assert(new Set(CARS.map(c=>RATINGS.map(([k])=>rating(c,k)).join())).size===CARS.length,'two cars have the same ratings');
-for(const c of CARS)assert(existsSync(new URL('../dist/car-'+c.id+'.bin',import.meta.url)),c.id);
+for(const c of CARS)assert(existsSync(new URL('../dist/car-'+(c.base||c.id)+'.bin',import.meta.url)),c.id);
 {
  // The host stops sending. On the other phone his car keeps racing along and can be driven through.
  const r=new Race({track:0,mode:0,laps:3,ai:0,skill:1,assist:2,camera:0,humans:2},[{name:'a',color:0,num:1},{name:'b',color:1,num:2}]);r.count=0;r.owned=new Set([0]);
