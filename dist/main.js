@@ -8,6 +8,7 @@ import {ReplayTape,ReplayPlayer} from './replay.js';
 import {HUD,Sound} from './telemetry.js';
 import {EFFECTS,on} from './fx.js';
 import {modelsReady} from './carmodel.js';
+import {CARS,RATINGS,rating} from './cars.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const area=$('#screen'),head=$('#utility'),foot=$('#footer'),ui=$('#interface'),game=$('#game');
@@ -22,6 +23,7 @@ if(!tracks[cfg.track])cfg.track=0;
 if(!cfg.fx||typeof cfg.fx!=='object')cfg.fx={};
 for(const [k] of EFFECTS)on[k].value=cfg.fx[k]===0?0:1;
 let drivers=db?.drivers||[{name:'Driver 01',color:0,num:7},{name:'Driver 02',color:1,num:21}];
+drivers.forEach((d,i)=>{if(!CARS[d.car])d.car=i;d.paint=d.paint===1?1:0});
 let records=db?.records||{},history=db?.history||[0,0];
 const driver=i=>drivers[(cfg.slot+i)%2];
 const statsKey=()=>cfg.slot+'-'+cfg.track;
@@ -37,23 +39,23 @@ let renderer,studio,race,hud,angle=2.21,drag=0,dragging=false,spinning=!matchMed
 const audio=new Sound(cfg);
 let menuPad=false,paused=false;
 let trail=['/'],popping=false,moved=1,upright=false;
-let filter='all',trackFrom='setup',shareable=false,modelsIn=false;
+let filter='all',trackFrom='setup',garageFrom='',shareable=false,codeText='',loadState=[],goNow=null;
 const invite=/^#join-([a-z]{4})$/i.exec(location.hash)?.[1]?.toUpperCase()||'';
 let net,online=false,netError='',finishedAt=0,resultsKey='',openRooms=[],wait='';
-const me=()=>({name:driver(0).name,color:driver(0).color,num:driver(0).num});
+const me=()=>({name:driver(0).name,color:driver(0).color,num:driver(0).num,car:driver(0).car,paint:driver(0).paint});
 const roomOptions=()=>cleanOptions({track:cfg.track,laps:cfg.laps,ai:cfg.ai,skill:cfg.skill,open:cfg.open});
 function lobby(){
  const room=net?.room;
  if(!room){
   const rooms=openRooms.length?'<div class="label" style="margin:1.1em 0 .5em;font-weight:700">Open rooms</div><div class="rows">'+openRooms.map(o=>'<button class="nav row" data-do="joinroom" data-code="'+escape(o.code)+'"><span><b>'+escape(o.code)+'</b> &nbsp; '+escape(o.host)+'</span><span class="value">'+tracks[o.track].name+' &nbsp; '+o.n+' / '+MAX_PLAYERS+'</span></button>').join('')+'</div>':'';
-  return pane('Online race','Race real people','<p class="tip lead">Play with friends anywhere on the internet, up to '+MAX_PLAYERS+' drivers plus AI. Everyone uses their own phone or computer and the same version of the game (6.1).</p>'+primary('create','Create a room','users')+'<div class="rows" style="margin-top:1em">'+action('quick','Quick match <span class="value">Join anyone waiting '+ic('next')+'</span>')+'<label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"></label>'+action('join','Join with code '+ic('next'))+'</div>'+rooms+(wait?'<p class="tip busy" role="status">'+escape(wait)+'</p>':'')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':''));
+  return pane('Online race','Race real people','<p class="tip lead">Play with friends anywhere on the internet, up to '+MAX_PLAYERS+' drivers plus AI. Everyone uses their own phone or computer and version 7 of the game.</p>'+primary('create','Create a room','users')+'<div class="rows" style="margin-top:1em">'+action('quick','Quick match <span class="value">Join anyone waiting '+ic('next')+'</span>')+'<label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="'+escape(codeText)+'"'+(isTouchScreen()?' readonly inputmode="none"':'')+'></label>'+action('join','Join with code '+ic('next'))+'</div>'+rooms+(wait?'<p class="tip busy" role="status">'+escape(wait)+'</p>':'')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':''));
  }
  const o=room.opts;
- const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line'+(i===room.you?' mine':'')+'" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
+ const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line'+(i===room.you?' mine':'')+'" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':'')+' '+escape(CARS[p.car]?.name||'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
  const setup=room.host?rows(['track','laps','ai',...(o.ai?['skill']:[]),'open']):'<div class="rows"><div class="row trackrow">'+trackLine(tracks[o.track])+'</div></div><p class="tip">'+o.laps+(o.laps===1?' lap':' laps')+' &nbsp; / &nbsp; '+o.ai+' AI</p>';
  const ask=shareable?'<button class="nav row invite" data-do="invite"><b>Invite friends</b><span class="value">Send link '+ic('next')+'</span></button>':'<p class="tip lead">Share this page with your friends, then tell them the code.</p>';
  const route=net?.link?.relayed?'<p class="tip">Connected through the internet relay, because a direct link between your networks was not possible.</p>':'';
- return pane('Share this code','Room '+escape(room.code),ask+list+route+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code, or start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
+ return pane('Share this code','Room '+escape(room.code),ask+list+(room.started?'':rows(['car']))+'<div style="height:.5em"></div>'+route+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code, or start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
 }
 const askRooms=()=>{if(page==='online'&&!net?.room&&net?.link)net.send({t:'list'})};
 function onNet(m){
@@ -61,6 +63,8 @@ function onNet(m){
  else if(m.t==='rooms'){const k=JSON.stringify(m.rooms);if(k!==JSON.stringify(openRooms)){openRooms=m.rooms;if(page==='online'&&!net.room&&document.activeElement?.id!=='roomcode')show('online',focus)}}
  else if(m.t==='error'){netError=m.msg;wait='';net.close();if(page==='online')show('online',0);else if(online){home();toast(m.msg)}}
  else if(m.t==='start')startOnline(m);
+ else if(m.t==='loading'){loadState=m.list;loadList()}
+ else if(m.t==='go'){goNow?.();goNow=null}
  else if(m.t==='state'){if(online&&race)applyState(race,m)}
  else if(m.t==='gone'){if(online&&race?.cars[m.id]&&!race.cars[m.id].gone){race.cars[m.id].gone=true;toast(race.cars[m.id].name+' left the race')}}
  else if(m.t==='away'){if(online&&race?.cars[m.id]){race.cars[m.id].away=true;toast(race.cars[m.id].name+' lost connection')}}
@@ -72,6 +76,7 @@ function onNet(m){
  else if(m.t==='hostgone'){
   // The host's browser ran this room. Keep the race going against the AI instead of throwing everyone out.
   wait='';netError='The host closed the room.';
+  if(net&&net.at===null){net.at=net.clock.now()+4000;goNow?.();goNow=null}
   if(online&&race&&page!=='results'){for(const c of race.cars)if(c!==race.humans[0]){if(c.human)c.gone=true;else{race.owned.add(c.id);c.err=null;c.aim=c.d}}toast('The host left. You are racing the AI now.')}
   else if(online){home();toast('The host closed the room')}else if(page==='online')show('online',0);
  }
@@ -80,7 +85,14 @@ function onNet(m){
   if(online){home();toast('Connection to the room was lost')}else if(page==='online')show('online',0);
  }
 }
-function connect(first,text='Connecting…'){netError='';wait=text;net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
+let stages=[];
+// Says what is going on while a room is being looked for, instead of one word for twenty seconds.
+function stage(first){
+ stages.forEach(clearTimeout);stages=[];if(first.t!=='join'&&first.t!=='quick')return;
+ const say=(ms,text)=>stages.push(setTimeout(()=>{if(wait&&page==='online'&&!net?.room){wait=text;show('online',focus)}},ms));
+ say(3400,'No direct link yet. Trying the internet relay…');say(11000,first.t==='join'?'Still looking for room '+first.code+'. Your friend must keep the room open on their screen.':'Still looking. A new room opens if nobody is waiting.');
+}
+function connect(first,text='Connecting…'){netError='';wait=text;stage(first);net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
 const inviteLink=()=>location.origin+location.pathname+'#join-'+net.room.code;
 async function sendInvite(){
  const url=inviteLink(),text='Race me in Apex GP. Room code '+net.room.code;
@@ -99,12 +111,12 @@ const key=k=>'<kbd>'+k+'</kbd>';
 const primary=(id,txt,ico='race')=>'<button class="primary nav" data-do="'+id+'"><span>'+ic(ico)+'<b>'+txt+'</b></span></button>';
 const choices={
  track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,10]],skill:['AI difficulty',['Rookie','Sport','Expert','Elite']],ai:['AI opponents',[0,3,5,7,9]],
- motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],auto:['Automatic gas',['Off','On']],touch:['Touch controls',['Auto','Slide','Buttons','Off','Tilt']],slot:['Active driver',[]]
+ motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],auto:['Automatic gas',['Off','On']],touch:['Touch controls',['Auto','Slide','Buttons','Off','Tilt']],slot:['Active driver',[]],car:['Your car',CARS.map(c=>c.name)]
 };
 const trackLine=t=>mapSVG(t)+'<span class="what"><b>'+t.name+'</b>'+locationLabel(t)+'</span>';
 function row(k){
  if(k==='track')return '<button class="nav row trackrow" data-do="tracks">'+trackLine(tracks[page==='online'&&net?.room?net.room.opts.track:cfg.track])+'<span class="value">Change '+ic('next')+'</span></button>';
- let [name,list]=choices[k],val=k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
+ let [name,list]=choices[k],val=k==='car'?CARS[driver(0).car].name:k==='laps'||k==='ai'?cfg[k]:k==='slot'?escape(driver(0).name):list[cfg[k]];
  return '<button class="nav row" data-do="choice" data-key="'+k+'">'+name+'<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+val+'<span>'+ic('next')+'</span></span></button>';
 }
 const rows=arr=>'<div class="rows">'+arr.map(row).join('')+'</div>';
@@ -151,7 +163,7 @@ function show(pageName,index=0){
   html='<section class="home">'+light('Main menu')+'<div class="menu">'+modes.map((m,i)=>'<button class="tile nav" data-do="mode" data-num="'+i+'"><span>'+ic(images[i])+'<b>'+m+'</b></span></button>').join('')+'</div></section><button id="feature" data-do="circuits" title="Choose circuit">'+mapSVG(t)+'<span class="feature-line"></span><span><span class="sport">'+t.name+'</span>'+locationLabel(t)+'</span></button>';
  }else if(page==='setup'){
   const trial=cfg.mode===1,duo=cfg.mode===2;
-  let opts=trial?['track','laps','ghost','assist']:['track','laps','ai',...(cfg.ai?['skill']:[]),'assist'];if(touchMode()!==3)opts.push('auto','touch');
+  let opts=trial?['track','car','laps','ghost','assist']:['track','car','laps','ai',...(cfg.ai?['skill']:[]),'assist'];if(touchMode()!==3)opts.push('auto','touch');
   const tip=touchMode()!==3?(duo?'One driver per half. ':'')+['','Slide your left thumb anywhere on the left half to steer. ','Hold the arrow buttons to steer. ','','Tilt the phone to steer. '][touchMode()]+(cfg.auto?'The gas is automatic. Hold Brake with your right thumb.':'Hold Gas and Brake with your right thumb.')+' Hold ERS for boost.':duo?'Local split screen. '+escape(driver(0).name)+' uses WASD and '+escape(driver(1).name)+' uses the arrow keys. One gamepad controls Player 2.':trial?'Set a personal best and race your saved ghost on this circuit. '+assistTips[cfg.assist]:assistTips[cfg.assist];
   html=pane('Race setup',duo?'Multiplayer':modes[cfg.mode],rows(opts)+'<p class="tip">'+tip+'</p>'+primary('start',duo?'Start split screen':'Start race')+(duo?'<div class="rows" style="margin-top:.7em">'+action('online','Play online (own screens)')+'</div>':''))+
   '<aside class="side place '+t.look.sky+'">'+mapSVG(t,true)+locationLabel(t)+'<h2>'+t.name+'</h2><div class="sub">'+t.theme+' &nbsp; / &nbsp; '+t.time+'</div><div class="line">Best lap <span class="big-time">'+fmt(saved().time)+'</span></div></aside>';
@@ -166,15 +178,15 @@ function show(pageName,index=0){
   html=pane('Graphics','Visual effects','<p class="tip" style="margin:0 0 1em">Switch each effect on or off. Pause a race to compare them live. The Performance level, and Adaptive on slower devices, may skip some to keep the game smooth.</p><div class="rows fx">'+EFFECTS.map(([k,n,d])=>'<button class="nav row" data-do="fx" data-key="'+k+'" aria-pressed="'+!!on[k].value+'"><span>'+n+'<small>'+d+'</small></span><span class="switch"></span></button>').join('')+'</div>'+primary('back','Done','settings'),'effects');
  }else if(page==='garage'||page==='profile'){
   const d=drivers[editor],profile=page==='profile';
-  let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div><div class="label">Car livery</div><div class="swatches">'+colours.map((v,i)=>'<button class="nav swatch '+(d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div>';
-  html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet'),'garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">Drag to rotate</p></aside>';
+  let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="label first">Car</div><div class="garagecars">'+CARS.map((c,i)=>'<button class="nav carpick'+(d.car===i?' chosen':'')+'" data-do="pickcar" data-num="'+i+'"><b>'+c.name+'</b><small>'+c.about+'</small></button>').join('')+'</div><div class="stats">'+RATINGS.map(([k,n])=>{const v=rating(CARS[d.car],k);return '<div><span>'+n+'</span><i style="--v:'+v*10+'%"></i><b>'+v+'</b></div>'}).join('')+'</div><div class="label">Paint</div><div class="swatches"><button class="nav swatch team '+(d.paint?'':'chosen')+'" data-do="team">Team</button>'+colours.map((v,i)=>'<button class="nav swatch '+(d.paint&&d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div>';
+  html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet')+'<p class="tip credits">3D models from Sketchfab, CC BY 4.0, changed for this game: Dave Love SketchFab, amogusstrikesback2 (McLaren), Mpgs Studios (BMW), SDC PERFORMANCE (steering wheel). Unofficial, not connected with Formula 1 or any team.</p>','garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">'+CARS[d.car].name+' &nbsp; / &nbsp; Drag to rotate</p></aside>';
  }else if(page==='pause'){
   html=pane('Lap '+Math.min(race.laps,race.humans[0].lap+1)+' / '+race.laps+' &nbsp; '+race.track.name,online?'Race menu':'Paused',(online?'<p class="tip">The online race keeps running while this menu is open.</p>':'')+primary('resume','Resume','play')+'<div class="rows" style="margin-top:1em">'+replayLink()+(online?'':action('restart','Restart race'))+action('controls','Controls')+action('settings','Settings')+action('home','Exit to main menu')+'</div>');
  }else if(page==='report'){
   html=pane(race.track.name+' / Race data','Lap analysis',race.humans.map(analysis).join('')+primary('back','Results','race'),'report');
  }else if(page==='results'){
   const c=race.humans[0],title=race.trial?'Time trial':race.duo?escape(race.humans.slice().sort((a,b)=>a.finish-b.finish)[0].name)+' wins':c.rank===1?'Victory':'Finished P'+c.rank;
-  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div>'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+(rivals().length?action('watch','Watch the others race <span class="value">'+rivals().length+' still driving '+ic('next')+'</span>'):'')+replayLink()+(race.humans.some(c=>c.times.length)?action('report','Lap analysis '+ic('next')):'')+action('home','Main menu')+'</div>','results');
+  html=pane(race.track.name+' / '+race.laps+(race.laps===1?' lap':' laps'),title,'<div class="board2"><div class="line">Best lap <span class="big-time">'+fmt(Math.min(...race.humans.map(x=>x.best)))+'</span></div><p class="tip">Standings at the finish</p><div class="scores">'+race.order.map(c=>'<div style="--col:'+colours[c.color]+'" class="line '+(c.human?'mine':'')+'"><b>'+c.rank+'</b><b>'+escape(c.name)+'</b><small>'+(c.human?(online?(race.humans[0]===c?'You':'Online'):'P'+(c.id+1)):'AI')+'</small><span class="big-time">'+(c.gone?'Left':c.finish?fmt(c.finish):Math.ceil(race.laps*race.track.L-c.s)+' m left')+'</span></div>').join('')+'</div></div><div class="next2">'+(online?(net.room?.host?primary('netlobby','Back to room'):'<p class="tip">The host can take everyone back to the room.</p>'):primary('restart','Race again'))+'<div class="rows" style="margin-top:.7em">'+(rivals().length?action('watch','Watch the others race <span class="value">'+rivals().length+' still driving '+ic('next')+'</span>'):'')+replayLink()+(race.humans.some(c=>c.times.length)?action('report','Lap analysis '+ic('next')):'')+action('home','Main menu')+'</div></div>','results');
  }
  area.innerHTML=html;
  if(!same){area.scrollTop=0;area.classList.remove('fwd','rev');void area.offsetWidth;area.classList.add(moved<0?'rev':'fwd')}
@@ -194,6 +206,7 @@ function select(i,sfx=true){
 }
 function change(k,dir){
  let list=choices[k][1];
+ if(k==='car'){const d=driver(0);d.car=mod(d.car+dir,CARS.length);save();if(net?.room)net.send({t:'driver',...me()});return show(page,focus)}
  if(k==='laps'||k==='ai'){
   if(k==='ai'&&cfg.mode===0)list=list.slice(1);
   cfg[k]=list[mod(list.indexOf(cfg[k])+dir,list.length)];
@@ -209,7 +222,7 @@ function garage(){
  const el=$('#showcar'),c=drivers[editor];
  if(!renderer)renderer=new Renderer();
  if(renderer.fallback){studio=new Showroom(el,c);studio.spin(angle)}
- else {renderer.garage(el,c);studio=renderer;if(!modelsIn)modelsReady().then(ok=>{modelsIn=true;if(ok&&$('#showcar')===el&&studio===renderer)renderer.garage(el,drivers[editor])})}
+ else{const want=c.car;el.classList.add('busy');studio=null;modelsReady([want]).then(()=>{if($('#showcar')===el&&drivers[editor].car===want){el.classList.remove('busy');renderer.garage(el,drivers[editor]);studio=renderer}})}
  dragging=false;
  el.onpointerdown=e=>{drag=e.clientX;dragging=true;el.setPointerCapture(e.pointerId);spinning=false};
  el.onpointermove=e=>{if(dragging){angle+=(e.clientX-drag)*.015;drag=e.clientX}};
@@ -224,6 +237,7 @@ function leave(){
  if(page==='effects')return show('settings',2);
  if(page==='controls'||page==='settings'||page==='profile')return show(prev,prevFocus);
  if(page==='online'){net?.close();return show('setup')}
+ if(page==='garage'&&garageFrom){const to=garageFrom;garageFrom='';return show(to,0)}
  if(page!=='home')home();
 }
 function home(){
@@ -240,12 +254,13 @@ const fullscreen=display.toggle;
 function perform(btn,dir=1){
  if(!btn||busy)return;
  const a=btn.dataset.do,n=Number(btn.dataset.num);
+ if(btn.id==='roomcode'&&isTouchScreen())return keypad();
  if(btn.tagName==='INPUT'){if(!menuPad)btn.focus();else select(focus+1);return}
- if(a==='choice'&&page==='online'&&!net?.room?.host)return;
+ if(a==='choice'&&btn.dataset.key!=='car'&&page==='online'&&!net?.room?.host)return;
  audio.unlock();
  if(a!=='select')audio.blip(770,.046);
  if(a==='mode'){
-  if(n===3){editor=cfg.slot;show('garage',editor)}
+  if(n===3){editor=cfg.slot;garageFrom='';show('garage',editor)}
   else{cfg.mode=n;if(n===0&&!cfg.ai)cfg.ai=7;save();show('setup')}
  }else if(a==='tracks'||a==='circuits'){
   if(page==='online'&&!net?.room?.host)return;
@@ -257,14 +272,14 @@ function perform(btn,dir=1){
  else if(a==='invite')sendInvite();
  else if(a==='select')perform($$('.nav')[focus]);
  else if(a==='back')leave();
- else if(a==='choice'){change(btn.dataset.key,dir);if(page==='online')net?.send({t:'options',...roomOptions()})}
+ else if(a==='choice'){change(btn.dataset.key,dir);if(page==='online'&&btn.dataset.key!=='car')net?.send({t:'options',...roomOptions()})}
  else if(a==='effects')show('effects',0);
  else if(a==='fx'){const k=btn.dataset.key;on[k].value=on[k].value?0:1;cfg.fx[k]=on[k].value;save();btn.setAttribute('aria-pressed',!!on[k].value);if(paused&&race)renderer.draw(0)}
  else if(a==='online'){netError='';openRooms=[];show('online');connect({t:'list',...me()},'');wait=''}
  else if(a==='quick')connect({t:'quick',opts:roomOptions(),...me()},'Looking for a race…');
  else if(a==='joinroom')connect({t:'join',code:btn.dataset.code,...me()},'Joining…');
  else if(a==='create')connect({t:'create',opts:roomOptions(),...me()});
- else if(a==='join'){const code=$('#roomcode').value.trim().toUpperCase();if(code.length!==4){toast('Enter the 4 letter room code');return}connect({t:'join',code,...me()},'Joining…')}
+ else if(a==='join'){const code=codeText=$('#roomcode').value.trim().toUpperCase();if(code.length!==4){if(isTouchScreen())return keypad();toast('Enter the 4 letter room code');return}connect({t:'join',code,...me()},'Joining…')}
  else if(a==='netstart')net.send({t:'start'});
  else if(a==='netlobby')net.send({t:'lobby'});
  else if(a==='full')fullscreen();
@@ -272,7 +287,10 @@ function perform(btn,dir=1){
  else if(['profile','settings','controls'].includes(a))openPanel(a);
  else if(a==='edit'){editor=n;show(page,editor)}
  else if(a==='number'){drivers[editor].num=mod(drivers[editor].num+dir-1,99)+1;save();show(page,focus)}
- else if(a==='colour'){drivers[editor].color=n;save();show(page,focus)}
+ else if(a==='colour'){drivers[editor].color=n;drivers[editor].paint=1;save();show(page,focus)}
+ else if(a==='team'){drivers[editor].paint=0;save();show(page,focus)}
+ else if(a==='pickcar'){drivers[editor].car=n;save();show(page,focus)}
+ else if(a==='code')keypad();
  else if(a==='use'){cfg.slot=editor;save();leave()}
  else if(a==='helpTab'){tab=n;show(page,n)}
  else if(a==='start'||a==='restart')startRace();
@@ -283,6 +301,7 @@ function perform(btn,dir=1){
  else if(a==='home')home();
 }
 ui.addEventListener('click',e=>{
+ if(isTouchScreen()&&e.target.closest('label')?.querySelector('#roomcode')){e.preventDefault();if(!busy)keypad();return}
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.classList.contains('nav'))select($$('.nav').indexOf(btn),false);
  perform(btn,e.target.closest('[data-minus]')?-1:1);
@@ -519,24 +538,39 @@ function raceButtons(){
 const loading=document.createElement('div');loading.id='loading';loading.hidden=true;document.body.append(loading);
 function progress(track,p){
  if(!track){loading.classList.add('out');setTimeout(()=>{loading.hidden=true;loading.classList.remove('out')},260);return}
- if(loading.hidden){loading.hidden=false;loading.innerHTML=mapSVG(track,true)+'<h2 class="sport">'+track.name+'</h2>'+locationLabel(track)+'<div class="bar"><i></i></div><p>'+tips[Math.random()*tips.length|0]+'</p>'}
+ if(loading.hidden){loading.hidden=false;loading.innerHTML=mapSVG(track,true)+'<h2 class="sport">'+track.name+'</h2>'+locationLabel(track)+'<div class="bar"><i></i></div><div class="grid2"></div><p>'+tips[Math.random()*tips.length|0]+'</p>'}
  loading.querySelector('.bar i').style.width=p*100+'%';
 }
 const tips=['Brake in a straight line, then turn.','The line on the road turns red where you should brake.','Follow another car closely to gain speed in its slipstream.','Braking recharges your ERS boost.','Tap the camera button for the cockpit view with a live steering wheel.'];
+// Online: one line per driver, so everybody can see who is still loading.
+let loadNames=[],loadSent=-1;
+function loadList(){
+ const box=loading.querySelector('.grid2');if(!box||!loadNames.length)return;
+ box.innerHTML=loadNames.map((d,i)=>{const p=Math.round((loadState[i]||0)*100);return '<div class="'+(p>=100?'ok':'')+'"><span style="--col:'+colours[d.color]+'">'+escape(d.name)+'</span><i style="--v:'+p+'%"></i><b>'+(p>=100?'Ready':p+'%')+'</b></div>'}).join('');
+ const late=loadNames.filter((d,i)=>!(loadState[i]>=1));loading.querySelector('p').textContent=late.length?'Waiting for '+late.map(d=>d.name).join(', ')+'. The lights start when everyone is ready.':'Everyone is ready.';
+}
+const report=p=>{const q=Math.floor(p*10)/10;if(loadNames.length&&q>loadSent){loadSent=q;net?.send({t:'load',p:q})}};
 const breathe=()=>new Promise(r=>setTimeout(r,30));
 // Builds the circuit and compiles its shaders behind a loading screen, so the race itself starts without a hitch.
 async function enter(next){
  if(!renderer)renderer=new Renderer();
- progress(next.track,.08);await breathe();
- renderer=await raceRenderer(renderer);
+ const show2=p=>{progress(next.track,p);report(p*.98)};
+ show2(.05);loadList();await breathe();
+ renderer=await raceRenderer(renderer,[...new Set(next.cars.filter(c=>c.human&&(!isPhone()||next.humans.includes(c))).map(c=>c.car))],p=>show2(.05+p*.3));
  if(!renderer.r)await outside('3d');
  renderer.onlost=()=>{if(playback)playback.action('exit');if(page==='race')pause();toast('Graphics were reset by the device. Restoring…')};
  renderer.onrestored=()=>{if(race){renderer.cubes=renderer.post=null;renderer.prepare($('#scene'),race);renderer.draw(0);toast('Graphics restored')}};
  $('#art').hidden=true;game.hidden=false;game.classList.remove('paused');
- race=next;tape=new ReplayTape(race);progress(next.track,.3);await breathe();
- renderer.prepare($('#scene'),race);progress(next.track,.55);await breathe();
- if(renderer.warm)await renderer.warm(p=>progress(next.track,.55+p*.4));
+ race=next;tape=new ReplayTape(race);show2(.4);await breathe();
+ renderer.prepare($('#scene'),race);show2(.6);await breathe();
+ if(renderer.warm)await renderer.warm(p=>show2(.6+p*.36));
  hud=new HUD($('#overlay'),race);raceButtons();progress(next.track,1);
+ if(online){
+  // Everybody loads first. Then the room gives the start time, and nobody arrives after the lights.
+  if(net.at===null){const wait=new Promise(done=>goNow=done);report(1.03);loadState[loadNames.length?net.room?.you??0:0]=1;loadList();await Promise.race([wait,new Promise(r=>setTimeout(r,45000))]);goNow=null}
+  if(!online||race!==next)return progress(null);
+  if(net.at===null)net.at=net.clock.now()+4000;
+ }
  paused=false;show('race');renderer.draw(0);hud.draw(0,true);lastFrame=performance.now();progress(null);
 }
 async function startRace(){
@@ -558,9 +592,9 @@ async function startOnline(m){
   const next=new Race({...cfg,...m.opts,mode:0,humans:m.drivers.length},m.drivers);
   next.humans=[next.cars[m.you]];next.players=1;
   next.owned=new Set(next.cars.filter(c=>c.id===m.you||m.host&&!c.human).map(c=>c.id));
-  online=true;await enter(next);
+  online=true;loadNames=m.drivers;loadState=m.drivers.map(()=>0);loadSent=-1;await enter(next);
  }catch(err){console.error(err);progress(null);home();toast('Could not start the online race.')}
- finally{busy=false}
+ finally{busy=false;loadNames=[]}
 }
 function analysis(c){
  const laps=c.times;
@@ -772,9 +806,25 @@ function outside(why){
   if(d.showModal)d.showModal();else d.setAttribute('open','');
  });
 }
+// ---- Room code without the phone keyboard, which covers the whole page in landscape
+function keypad(){
+ const d=document.createElement('dialog');d.className='keypad';let v='';
+ d.innerHTML='<h2>Room code</h2><div class="slots">'+'<b></b>'.repeat(4)+'</div><div class="keys">'+[...'ABCDEFGHJKLMNPQRSTUVWXYZ'].map(c=>'<button data-c="'+c+'">'+c+'</button>').join('')+'</div><div class="ends"><button data-c="x">Cancel</button><button data-c="d">Delete</button></div>';
+ const draw=()=>d.querySelectorAll('.slots b').forEach((b,i)=>{b.textContent=v[i]||'';b.classList.toggle('at',i===v.length)});draw();
+ const press=c=>{audio.blip(700,.03);
+  if(c==='x')return d.close();if(c==='d')v=v.slice(0,-1);else if(v.length<4)v+=c;draw();
+  if(v.length===4){codeText=v;setTimeout(()=>{d.close();if(page==='online')connect({t:'join',code:v,...me()},'Joining room '+v+'…')},180)}};
+ d.onpointerdown=e=>{const c=e.target.closest('button')?.dataset.c;if(c){e.preventDefault();press(c)}};
+ d.onkeydown=e=>{e.stopPropagation();const c=e.key==='Backspace'?'d':/^[a-z]$/i.test(e.key)?e.key.toUpperCase():'';if(c){e.preventDefault();press(c)}};
+ d.onclose=()=>d.remove();document.body.append(d);d.showModal?d.showModal():d.setAttribute('open','');
+}
+// Typing a name in landscape: lift the field above the keyboard.
+document.addEventListener('focusin',e=>{if(isPhone()&&e.target.id==='playername')e.target.closest('label').classList.add('typing')});
+document.addEventListener('focusout',e=>e.target.closest?.('label')?.classList.remove('typing'));
 const joinRoom=code=>{show('online');connect({t:'join',code,...me()},'Joining room '+code+'…')};
 const first=location.hash.slice(1);
 try{window.history.replaceState(null,'',location.pathname+location.search+'#/')}catch{}
 show('home');requestAnimationFrame(loop);
+document.getElementById('boot')?.remove();
 if(invite)joinRoom(invite);else if(first.startsWith('/')&&first.length>1)visit(first);
 window.addEventListener('hashchange',()=>{const c=/^#join-([a-z]{4})$/i.exec(location.hash)?.[1];if(c&&!race)joinRoom(c.toUpperCase())});

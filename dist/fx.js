@@ -70,8 +70,8 @@ const put=(s,part,at,code,before=false)=>{const tag='#include <'+at+'>';if(!s[pa
 const SHARP='gl_FragColor.a = uKeep;';
 
 // ---- Clear coat, metal flakes and live reflections.
-export function carPaint(colour,accent=null){
- const m=new T.MeshPhysicalMaterial({color:colour,metalness:.28,roughness:.42,clearcoat:1,clearcoatRoughness:.045,side:T.DoubleSide});
+export function carPaint(colour,accent=null,map=null){
+ const m=new T.MeshPhysicalMaterial({color:colour,map,metalness:.1,roughness:.46,clearcoat:1,clearcoatRoughness:.05,side:T.DoubleSide});
  return patch(m,'paint'+!!accent,s=>{
   if(accent)put(s,'fragmentShader','color_fragment',`{
    // Livery drawn from the shape of the car: dark floor line, two slashes on the side, a tipped nose and wing ends.
@@ -87,7 +87,7 @@ export function carPaint(colour,accent=null){
   put(s,'fragmentShader','normal_fragment_maps',`
    vec3 fw=fwidth(vCar)*620.;float fade=uCoat*(1.-smoothstep(.7,2.6,max(fw.x,max(fw.y,fw.z))));
    if(fade>.01){vec3 cell=floor(vCar*620.);vec3 r=vec3(fh(cell),fh(cell+7.),fh(cell+19.))-.5;normal=normalize(normal+r*.2*fade);}`);
-  put(s,'fragmentShader','lights_physical_fragment','material.clearcoat*=uCoat;');
+  put(s,'fragmentShader','lights_physical_fragment','material.clearcoat*=uCoat;material.clearcoatF90=mix(.3,.8,uMirror);material.specularF90=mix(.3,.8,uMirror);');
   put(s,'fragmentShader','lights_fragment_maps',`
    #ifdef USE_CLEARCOAT
    {vec3 Rw=inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix);

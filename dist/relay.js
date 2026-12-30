@@ -42,6 +42,7 @@ class Line{
 export class Relay{
   constructor(topics,will,on){this.shut=false;this.lines=[];this.make=url=>{const l=new Line(url,topics,will,{...on,down:(line,was)=>{on.down?.(line,was);if(!this.shut&&on.keep)setTimeout(()=>{if(!this.shut)this.lines[this.lines.indexOf(line)]=this.make(url)},was?2500:9000)}});return l};this.lines=SERVERS.map(this.make)}
   get ready(){return this.lines.some(l=>l.ready)}
-  only(line){for(const l of this.lines)if(l!==line)l.close();this.lines=[line]}
+  // Keep the line that answered and one spare on another service.
+  trim(line){const spare=this.lines.find(l=>l!==line&&l.ready)||this.lines.find(l=>l!==line);for(const l of this.lines)if(l!==line&&l!==spare)l.close();this.lines=[line,spare].filter(Boolean)}
   close(){this.shut=true;for(const l of this.lines)l.close()}
 }

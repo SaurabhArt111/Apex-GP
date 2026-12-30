@@ -2,7 +2,7 @@
 // The same code runs inside the Node server and, for internet rooms without a server, inside the host's own browser.
 import {cleanCars,cleanDriver,cleanOptions,fitAI,newCode,MAX_PLAYERS} from './net.js';
 
-export const HOLD=20000,COUNTDOWN=5000;
+export const HOLD=20000,COUNTDOWN=4600,LOADTIME=30000;
 const token=()=>{const a=new Uint8Array(16);crypto.getRandomValues(a);return Array.from(a,x=>x.toString(16).padStart(2,'0')).join('')};
 // Each player object needs tx(message), and may have cut() to close an old connection.
 export function createRooms(){
@@ -38,6 +38,12 @@ function create(player,m){
   const room={code,players:[],host:player,opts:cleanOptions(m.opts),started:false,at:0};
   rooms.set(code,room);enter(room,player,m);
 }
+// The lights only start when everyone has finished loading, or after half a minute.
+function ready(room,force){
+  if(!room.started||room.go)return;
+  if(!force&&room.players.some(p=>!p.away&&!(p.load>=1)))return;
+  room.go=true;room.at=Date.now()+COUNTDOWN;room.players.forEach(p=>{p.heard=Date.now();p.track=null});all(room,{t:'go',at:room.at});
+}
 function handle(conn,m){
   let player=conn.player;
   if(m.t==='ping')return send(player,{t:'pong',c:m.c,s:Date.now()});
@@ -62,17 +68,20 @@ function handle(conn,m){
     enter(next,player,m);
   }else if(!room)return;
   else if(m.t==='leave')leave(player);
+  else if(m.t==='driver'&&!room.started){player.driver=cleanDriver(m);roomInfo(room)}
   else if(m.t==='options'&&host&&!room.started){room.opts=cleanOptions(m,room.opts);roomInfo(room)}
   else if(m.t==='start'&&host&&!room.started){
-    room.started=true;room.at=Date.now()+COUNTDOWN;room.humans=room.players.length;
+    room.started=true;room.go=false;room.at=null;room.since=Date.now();room.humans=room.players.length;
     const opts=fitAI(room.opts,room.humans);
-    room.players.forEach((p,i)=>{p.car=i;p.track=null;p.heard=Date.now()});
+    room.players.forEach((p,i)=>{p.car=i;p.track=null;p.load=0;p.heard=Date.now()});
     room.players.forEach((p,i)=>send(p,{t:'start',you:i,host:p===room.host,at:room.at,opts,drivers:room.players.map(q=>q.driver)}));
+  }else if(m.t==='load'&&room.started){
+    player.load=Math.max(0,Math.min(1,+m.p||0));all(room,{t:'loading',list:room.players.map(p=>p.load||0)});ready(room);
   }else if(m.t==='lobby'&&host&&room.started){
     room.started=false;
     for(const p of room.players.filter(p=>p.away))leave(p);
     roomInfo(room);
-  }else if(m.t==='state'&&room.started&&Number.isFinite(m.rt)){
+  }else if(m.t==='state'&&room.go&&room.started&&Number.isFinite(m.rt)){
     const now=Date.now();player.heard=now;
     // The race clock is the server's. A report from the future, or a car that covered an impossible distance, is dropped.
     if(m.rt>(now-room.at)/1000+1)return;
@@ -90,11 +99,11 @@ function drop(player,link){
   if(player.link!==link)return;
   const room=player.room;
   if(room?.started){
-    player.away=true;all(room,{t:'away',id:player.car},player);player.hold=setTimeout(()=>leave(player),HOLD);player.hold.unref?.();
+    player.away=true;ready(room);all(room,{t:'away',id:player.car},player);player.hold=setTimeout(()=>leave(player),HOLD);player.hold.unref?.();
     if(room.host===player)passHost(room);
     if(room.players.every(q=>q.away))room.players.slice().forEach(leave);
   }else leave(player);
 }
-function watch(){const now=Date.now();for(const room of rooms.values())if(room.started&&now>room.at&&now-room.host.heard>2500&&room.players.some(p=>p!==room.host&&now-p.heard<1500))passHost(room)}
+function watch(){const now=Date.now();for(const room of rooms.values())if(room.started&&!room.go){if(now-room.since>LOADTIME)ready(room,true)}else if(room.started&&now>room.at&&now-room.host.heard>2500&&room.players.some(p=>p!==room.host&&now-p.heard<1500))passHost(room)}
 return {handle,drop,watch,rooms};
 }

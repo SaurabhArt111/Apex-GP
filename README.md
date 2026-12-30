@@ -1,16 +1,28 @@
-# Apex GP · Version 6
+# Apex GP · Version 7
 
 ## Quick start
 
-Open `Apex-GP-v6.1-Play.html` in a recent desktop browser for solo play, split screen or online rooms. This one file contains the whole game. Choose the Node launcher below for web app installation, or editing. In a room, everyone should run the same version.
+Open `Apex-GP-v7-Play.html` in a recent desktop browser for solo play, split screen or online rooms. This one file contains the whole game. Choose the Node launcher below for web app installation, or editing. In a room, everyone should run the same version.
 
-## What's new in version 6.1
+## What's new in version 7
 
-- **Online rooms work between networks that block direct links**, such as mobile data and hostel or office Wi-Fi. The game tries a direct link first and switches to an internet relay after three seconds. Everyone needs version 6.1.
+- **Choose your car.** Ferrari SF-26, Mercedes W17, Red Bull RB22, Audi R26, Cadillac MAC-26, McLaren MP4-X and Hispania F110. Pick one in the Garage, before a race or in an online room. Each has its own top speed, acceleration, cornering, braking and battery. Over a lap they are within about 0.7% of each other, so any car can win.
+- **Team paint or your own colour.** AI drivers use the different cars too, and a safety car leads the field away.
+- **Everyone starts together online.** A loading page shows each driver's progress. The lights start when all are ready, or after 30 seconds.
+- **A silent player no longer freezes the race.** The car keeps rolling and others can drive through it until the connection is back.
+- **Steadier relay.** Joining explains each step, and messages travel over two relay services at once.
+- **Phones.** Lighter menus, a room code keypad instead of the phone keyboard, a clear results page, and more contrast under grey skies.
+- **Faster guided driving**, and AI drivers go around a stopped car.
+
+Everyone in a room needs version 7.
+
+## Version 6.1
+
+- **Online rooms work between networks that block direct links**, such as mobile data and hostel or office Wi-Fi. The game tries a direct link first and switches to an internet relay after three seconds. 
 - **Flyby and Aerial replay cameras** glide with the car. They no longer cut or swap sides.
 - The loading bar moves again.
 
-## What's new in version 6
+## Version 6
 
 - **Every page has its own address**, such as `#/circuits` or `#/race/monte-carlo`. The browser's back and forward buttons work. Going back during a race opens the race menu first.
 - **Landscape first on phones.** Held upright, the game shows a rotate animation. Rotate for me turns the picture where the browser allows it. Stay upright keeps the portrait layout.
@@ -64,7 +76,7 @@ Up to 8 real drivers, each on their own device, plus AI (12 cars at most).
 2. Choose Create room. When the game is on a web address, Send invite link opens the room directly for your friends. Otherwise tell them the 4 letter code.
 3. Quick match pairs you with whoever else is waiting.
 
-**Over the internet.** This works from any static web host, from `node start.mjs`, and from `Apex-GP-v6.1-Play.html`. The browser of the player who creates the room runs it. Players connect directly to each other. The free public PeerJS service is used only to introduce them. If the player who created the room leaves, the race continues against AI. If a network blocks that, messages go through a free public MQTT service (EMQX, HiveMQ or Eclipse) instead. Those services are meant for light use and carry no guarantee. Driver names and car positions sent that way are not private. Set `globalThis.APEX_RELAY` to use your own service, or run your own server as described below.
+**Over the internet.** This works from any static web host, from `node start.mjs`, and from `Apex-GP-v7-Play.html`. The browser of the player who creates the room runs it. Players connect directly to each other. The free public PeerJS service is used only to introduce them. If the player who created the room leaves, the race continues against AI. If a network blocks that, messages go through a free public MQTT service (EMQX, HiveMQ or Eclipse) instead. Those services are meant for light use and carry no guarantee. Driver names and car positions sent that way are not private. Set `globalThis.APEX_RELAY` to use your own service, or run your own server as described below.
 
 **Your own server.** Run `node start.mjs --lan` on one computer for a Wi-Fi game, or on any Node 22 host behind HTTPS (it reads `PORT`). The game detects it and uses it automatically.
 
@@ -81,7 +93,9 @@ All game files are editable directly in `dist/`. There is no compilation step or
 | main.js | Menus, input bindings, settings, local profiles and race loop |
 | tracks.js | Circuit outlines and scenery styles |
 | simulation.js | Handling, AI drivers, scoring and lap timing |
-| carmodel.js, car.bin, wheel.bin | 3D car and steering wheel, with the live wheel screen |
+| cars.js | Names, colours and performance of the cars |
+| carmodel.js, car-*.bin, fleet.bin, wheel.bin, safety.bin | 3D cars (full and light versions), steering wheel and safety car |
+| garage.css | Garage, code keypad, loading and results pages |
 | formula.js | Simple car used if the models cannot load |
 | circuit.js, gantry.js | Terrain, road, kerbs, barriers, stands, trees, grass and buildings |
 | fx.js | Effect switches, graphics levels, paint, asphalt, leaf and shadow shaders |
@@ -104,16 +118,19 @@ Host the `dist` folder over HTTPS. After one online visit the game works offline
 
 ## Test and host
 
-Run `npm test` from this folder to execute the race, scene, mobile, replay, timing, online, crash and phone driving checks. The online suite runs a temporary loopback room using real sockets and timers. Run `node standalone.mjs` to regenerate the offline file after editing the game. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
+Run `npm test` from this folder to execute the race, scene, mobile, replay, timing, online, crash, phone driving and car balance checks. The online suite runs a temporary loopback room using real sockets and timers. Run `node standalone.mjs` to regenerate the offline file after editing the game. The scene and fullscreen checks simulate browser APIs. Use a real browser to assess frame rate and device-specific controls.
 
 To host a copy, upload the contents of `dist/` to a static web host and keep all subfolders intact. Serve the game over HTTPS for mobile use. The launcher and tests stay on your computer.
 
 ## Credits
 
-- Car: based on "2026 Cadillac MAC-26" by Dave Love SketchFab ([sketchfab.com/Tyler_Dave](https://sketchfab.com/Tyler_Dave)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recoloured, badges removed, reduced.
+- Cars by Dave Love SketchFab ([sketchfab.com/Tyler_Dave](https://sketchfab.com/Tyler_Dave)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): "2026 Ferrari SF-26", "2026 Mercedes W17", "2026 Redbull RB22", "2026 Audi R26", "2026 Cadillac MAC-26" and "2010 Hispania F110".
+- McLaren: "2016 mclaren mp4-x" by amogusstrikesback2 ([sketchfab.com/amogusstrikesback2](https://sketchfab.com/amogusstrikesback2)), CC BY 4.0.
+- Safety car: "BMW M4csl" by Mpgs Studios ([sketchfab.com/mpgs.studio](https://sketchfab.com/mpgs.studio)), CC BY 4.0.
+- All cars were changed for this game: reduced, sponsor logos, badges, driver names and numbers removed.
 - Steering wheel: based on "Race Steering wheel - Lamborghini Essenza SCV12" by SDC PERFORMANCE ([sketchfab.com/3Duae](https://sketchfab.com/3Duae)), CC BY 4.0. Badge and screen replaced, reduced.
 - Circuit outlines: [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT.
 - Menu picture: rendered for this game in Blender with the same car model, so the car credit applies to it too.
 - Three.js and PeerJS, MIT. Fonts: Exo 2 and Barlow, OFL. Notices are in `dist/lib`.
 
-Keep the two model credits if you share the game. Unofficial and not associated with Formula 1 or any team.
+Keep the model credits if you share the game. Unofficial and not associated with Formula 1 or any team.

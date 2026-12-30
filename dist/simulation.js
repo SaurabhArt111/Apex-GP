@@ -3,6 +3,7 @@ import {CatmullRomCurve3,Vector3} from './lib/three.js';
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(x,y,t)=>x+(y-x)*t;
 export const mod=(x,y)=>(x%y+y)%y;
 import {circuits,looks} from './tracks.js';
+import {CARS} from './cars.js';
 export {circuits};
 export const colours=['#fc2629','#00cfff','#ffae13','#8058ff','#13e1ac','#fafafa','#ff5099','#99eb24'];
 export const fmt=t=>!t||!Number.isFinite(t)?'—:——.———':Math.floor(t/60)+':'+(Math.floor(t%60)+'').padStart(2,'0')+'.'+(Math.floor(t*1000%1000)+'').padStart(3,'0');
@@ -91,9 +92,9 @@ export class Race{
      const d=this.trial?0:slot%2?-3:3,s=this.trial?0:-slot*8-4;
      let car={id:i,human,s,d,v:0,yaw:0,steer:0,gear:1,energy:100,boost:false,brake:0,gas:0,slip:0,flash:0,hit:0,
       times:[],splits:[],topSpeed:0,speeds:[],rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera,
-      name:human?drivers[i].name:aiNames[ai],color:human?drivers[i].color:mod(ai*3+2,8),num:human?drivers[i].num:[41,12,86,3,56,23,17,63,91,32,18][ai],
+      name:human?drivers[i].name:aiNames[ai],car:human?drivers[i].car??0:mod(ai*3+1,CARS.length),paint:human?drivers[i].paint??0:0,color:human?drivers[i].color:CARS[mod(ai*3+1,CARS.length)].color,num:human?drivers[i].num:[41,12,86,3,56,23,17,63,91,32,18][ai],
       reflex:.13+.36*mod(slot*3.147,1),pace:(1-(cfg.skill===3?.006:.013)*slot)*[.76,.92,1.06,1.37][cfg.skill],lane:0,shift:0,back:false,prompt:'',promptTime:0};
-     this.cars.push(car);
+     car.k=CARS[car.car]||CARS[0];this.cars.push(car);
    }
    this.humans=this.cars.slice(0,this.players);this.sort();
  }
@@ -123,7 +124,7 @@ export class Race{
  }
  delta(s){const L=this.track.L;return mod(s+L/2,L)-L/2}
  ai(c,p,dt){
-   let target=p.line*.68,pace=p.limit*c.pace;
+   let target=p.line*.68,pace=p.limit*c.pace*Math.sqrt(c.k.grip);
    const slot=Math.max(0,1-this.t/5);
    if(this.t<c.reflex)return {gas:0,brake:0,steer:0};
    let ahead=null,closest=42;
@@ -142,7 +143,8 @@ export class Race{
    if(rival&&!rival.gone&&Math.abs(this.delta(rival.s-c.s))<34){
     target=rival.d+c.side*3.4;
     const dist=this.delta(rival.s-c.s);
-    if(dist>0&&dist<16&&Math.abs(c.d-rival.d)<2.4)pace=Math.min(pace,rival.v+Math.max(-9,(dist-7.5)*1.6));
+    // Never wait behind a stopped car: creep out and around it.
+    if(dist>0&&dist<16&&Math.abs(c.d-rival.d)<2.4)pace=Math.min(pace,Math.max(7,rival.v+Math.max(-9,(dist-7.5)*1.6)));
    }
    // Leave a car's width to anyone alongside.
    for(let o of this.cars){
@@ -154,13 +156,13 @@ export class Race{
    target=clamp(target,-6.3,6.3);
    c.aim=mix(c.aim??c.d,target,Math.min(1,dt*3.2));target=c.aim;
    if(slot>.72){target=c.d;c.aim=c.d}
-   let yaw=clamp((target-c.d)/Math.max(9,c.v*.50),-.205,.205);
+   const turnIn=c.v<14?.42:.205;let yaw=clamp((target-c.d)/Math.max(9,c.v*.50),-turnIn,turnIn);
    c.yaw=mix(c.yaw,yaw,Math.min(1,dt*5.1));
    return {gas:clamp((pace-c.v)*.47,0,1)*Math.min(1,c.pace+.09),brake:clamp((c.v-pace)*.25,0,1),steer:p.k*50};
  }
  drive(c,inp,dt){
    c.soft=Math.max(0,(c.soft||0)-dt);
-   const T=this.track,p=T.sample(c.s),pilot=c.human&&!c.finish;
+   const T=this.track,K=c.k,p=T.sample(c.s),pilot=c.human&&!c.finish;
    const off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>7.7&&!off;
    const drive=pilot?inp:this.ai(c,p,dt);
    let {gas,brake,steer}=drive;
@@ -170,7 +172,7 @@ export class Race{
    const assist=this.cfg.assist;
    if(pilot){
      const k=p.k/(1-p.k*c.d);
-     const grip=(off?9:kerb?21:28)+.004*c.v*c.v;
+     const grip=((off?9:kerb?21:28)+.004*c.v*c.v)*K.grip;
      const force=k*c.v*c.v;
      const feed=assist===2?.895:assist===1?.74:.24;
      const sensitivity=[1,.9,.77][assist];
@@ -183,12 +185,12 @@ export class Race{
      c.yaw+=clamp(accel,-58,58)/Math.max(12,c.v)*dt;
      c.yaw*=Math.exp(-dt*(2.15+assist*.65));
      c.yaw=clamp(c.yaw,-.53,.53);
-     if(assist===2&&c.v>p.limit*.92){brake=Math.max(brake,clamp((c.v-p.limit*.92)*.33,0,1))}
+     const safe=p.limit*.97*Math.sqrt(K.grip);if(assist===2&&c.v>safe)brake=Math.max(brake,clamp((c.v-safe)*.4,0,1));
      c.slip=clamp((Math.abs(force)-grip)/22,0,1);
    }
    c.brake=brake;c.gas=gas*(1-brake);
    c.boost=pilot&&drive.boost&&c.energy>(c.boost?.001:1.5)&&gas>.2&&brake<.1;
-   c.energy=clamp(c.energy+dt*(c.boost?-18:brake*13+(gas<.3?3:.65)),0,100);
+   c.energy=clamp(c.energy+dt*(c.boost?-18:(brake*13+(gas<.3?3:.65))*K.ers),0,100);
    let draft=false;
    for(let o of this.cars){
     if(o===c||o.gone)continue;
@@ -200,13 +202,15 @@ export class Race{
     if(c.v*3.6>=gears[c.gear]-1&&c.gear<8){c.gear++;c.shift=.06}
     else if(c.v*3.6<gears[c.gear-1]-11&&c.gear>1)c.gear--;
    }
-   let motor=(13.6-.062*c.v)*(c.shift>0?.25:1)*(off?.43:1)*(c.gear>1&&c.v*3.6<gears[c.gear-1]-12?.44:1);
+   let motor=(13.6-.062*c.v/K.top)*K.power*(c.shift>0?.25:1)*(off?.43:1)*(c.gear>1&&c.v*3.6<gears[c.gear-1]-12?.44:1);
    if(c.v*3.6>=gears[c.gear]+1&&c.gear<8){motor=0;draft=false;c.boost=false}
-   const drag=.6+.0009*c.v*c.v+(off?c.v*.49:0)+(kerb?1.5:0)+c.slip*7;
-   c.v=clamp(c.v+dt*(c.gas*motor+(c.boost?4.9:0)+(draft?2:0)-brake*(off?15:30+.0011*c.v*c.v)-drag-9.8*p.dy),0,99);
+   const drag=.6+.0009*c.v*c.v/(K.top*K.top)+(off?c.v*.49:0)+(kerb?1.5:0)+c.slip*7;
+   c.v=clamp(c.v+dt*(c.gas*motor+(c.boost?4.9:0)+(draft?2:0)-brake*(off?15:30+.0011*c.v*c.v)*K.brake-drag-9.8*p.dy),0,99);
    c.d+=Math.sin(c.yaw)*c.v*dt;
    c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23);
    c.scrape=0;
+   // Pushing against something without getting anywhere: slip through it after a moment instead of standing there.
+   c.stuck=c.v<4&&c.gas>.3&&this.t>3?(c.stuck||0)+dt:0;if(c.stuck>1.1){c.soft=2.2;c.stuck=0}
    if(Math.abs(c.d)>13.55){
     const q=Math.sign(c.d),into=Math.max(0,q*Math.sin(c.yaw)*c.v);
     c.d=q*13.55;c.yaw=-q*Math.min(.045,.012+Math.abs(c.yaw)*.12);
@@ -248,8 +252,8 @@ export class Race{
   c.soft=Math.max(0,(c.soft||0)-dt);c.flash=Math.max(0,c.flash-dt);
   if(c.gone)return;
   c.quiet=(c.quiet||0)+dt;
-  // No report for a while: slow the car down gently instead of letting it run on into the scenery.
-  if(c.quiet>1.15){c.v=Math.max(0,c.v-dt*22);c.yaw*=Math.exp(-dt*4)}
+  // A car that stops reporting keeps racing along the line at a sensible pace, and cannot be hit, until its owner is back.
+  if(c.quiet>.9){const q=this.track.sample(c.s),pace=c.quiet>25?0:Math.min(q.limit*.86,80);c.v+=clamp(pace-c.v,-26*dt,8*dt);c.yaw=mix(c.yaw,clamp((q.line*.6-c.d)*.05,-.15,.15),Math.min(1,dt*3));c.d=clamp(c.d+Math.sin(c.yaw)*c.v*dt,-9,9);c.err=null}
   else {
     if(c.quiet>.2&&c.accel>0)c.accel*=Math.exp(-.22*dt);
     c.v=clamp(c.v+(c.accel||0)*dt,0,99);
@@ -273,7 +277,7 @@ export class Race{
   const LEN=5.05,WID=2.06;
   for(let i=0;i<this.cars.length;i++)for(let j=i+1;j<this.cars.length;j++){
     const a=this.cars[i],b=this.cars[j];
-    if(a.gone||b.gone||a.soft>0||b.soft>0)continue;
+    if(a.gone||b.gone||a.soft>0||b.soft>0||a.quiet>.9||b.quiet>.9)continue;
     const ds=this.delta(b.s-a.s),dd=b.d-a.d,px=LEN-Math.abs(ds),py=WID-Math.abs(dd);
     if(px<=0||py<=0)continue;
     // Another player's car is only ever moved by its owner; each side takes its own half of the push.

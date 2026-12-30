@@ -106,7 +106,7 @@ export function installDisplay(onPause,toast,outside=()=>{}){
   for(let e of ['fullscreenchange','webkitfullscreenchange'])d.addEventListener(e,sync);
   for(let e of ['fullscreenerror','webkitfullscreenerror'])d.addEventListener(e,fallback);
   // Some viewers show only black in full screen. The first time, leave it again unless the player can see it and taps.
-  const seen=v=>{try{if(v===undefined)return localStorage.getItem('apexFull');localStorage.setItem('apexFull',v)}catch{}return null};
+  const seen=v=>{try{if(v===undefined)return localStorage.getItem('apexFull7');localStorage.setItem('apexFull7',v)}catch{}return null};
   let guard=null;
   const keep=()=>{
     if(!isTouchScreen()||seen()==='ok'||guard)return;

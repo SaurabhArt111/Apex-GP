@@ -8,7 +8,7 @@ export const SKIES={
  golden:{...day,dir:sun(.42,-.9,20),sun:'#ffd2a0',power:5.6,ambient:.82,fog:'#d9b49c',density:.00135,zenith:'#3f6ea6',mid:'#8fb0cb',low:'#ffcfa0',cold:0,cut:.905,cloud:.35,exposure:1.3},
  clear:day,
  morning:{...day,dir:sun(.75,-.45,24),sun:'#ffe7c4',power:5.5,fog:'#c3d2dc',zenith:'#2f6ab0',mid:'#8fb8dc',low:'#f3e3d0',cloud:.5,exposure:1.24},
- overcast:{...day,dir:sun(-.4,-.7,44),sun:'#f2f0ea',power:3.4,ambient:1.25,fog:'#c4c9cc',density:.0016,zenith:'#8f9ca8',mid:'#aeb8bf',low:'#d9dcdc',photo:0,cloud:1,exposure:1.3},
+ overcast:{...day,dir:sun(-.4,-.7,44),sun:'#f2f0ea',power:4.3,ambient:1.05,fog:'#b4bdc3',density:.0015,zenith:'#66798c',mid:'#91a2b0',low:'#c6ced3',photo:0,cloud:.9,exposure:1.12},
  dusk:{...day,dir:sun(.3,-.95,9.5),sun:'#ffb070',power:5.2,ambient:1.1,fog:'#c98a86',density:.00165,zenith:'#1d2a63',mid:'#7b5f9c',low:'#ff9e6e',photo:0,cold:0,cut:.9,cloud:.6,exposure:1.55},
  // Night racing under floodlights: the key light is the lamp towers, the sky only glows at the horizon.
  night:{...day,dir:sun(-.35,-.5,60),sun:'#f3f1ff',power:3.3,ambient:.9,fog:'#1b2338',density:.0014,zenith:'#04060f',mid:'#0c1430',low:'#4a3d5e',photo:0,cold:0,cloud:.15,exposure:1.42,fill:'#8e97bd',stars:1}

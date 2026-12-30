@@ -82,7 +82,7 @@ export class HUD {
      const set=(el,s)=>{if(el._data!==s){el._data=s;el.innerHTML=s}};
      const cur=c.finish?c.last:Math.max(0,r.t-c.lapStart);if(!away)this.timing(h,c,cur);
      h.box.classList.toggle('hit',c.flash>0);
-     if(!i)h.box.closest('#game')?.classList.toggle('cockpit',c.cam===1&&!c.back&&!!view?.hdr);
+     if(!i)h.box.closest('#game')?.classList.toggle('cockpit',c.cam===1&&!c.back&&!!view?.hdr&&!!view.cars?.[c.id]?.rim);
      proximity(r,c).forEach((level,j)=>{
        const el=h.spots[j];
        if(el.level!==level){el.level=level;el.classList.toggle('close',level===2);el.classList.toggle('warn',level===1)}

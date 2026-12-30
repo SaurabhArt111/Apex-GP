@@ -1,0 +1,64 @@
+/* Version 7: garage, room code keypad, loading together, wide results, and menus that phones can draw at once */
+#art:before{filter:none;transform:none;background-image:url(grid-soft.webp)}
+/* Phones: one plain picture instead of a live blur, masks and see-through layers. Those made the screen stay black for seconds. */
+@media(pointer:coarse){
+ #art .photo{display:none}
+ #art:before{background-image:url(grid.webp);background-position:62% 50%}
+ body.inner #art:before{background-image:url(grid-soft.webp);background-position:center}
+ body.inner #interface{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(90deg,#041216f2,#05161bd0 55%,#071a20a8)}
+ #game.paused{filter:none}
+ .tile:before,.primary:before{display:none!important}
+ #screen.fwd>*,#screen.rev>*{animation:none}
+ .cards{contain:content}.card{content-visibility:auto;contain-intrinsic-size:auto 170px}
+}
+/* Garage */
+.garagecars{display:grid;grid-template-columns:repeat(auto-fill,minmax(13.5em,1fr));gap:.5em;margin:.7em 0 .9em}
+.carpick{display:grid;gap:.15em;text-align:left;padding:.65em .9em;border:1px solid #ffffff22;border-radius:.4em;background:#12272dd9;min-height:3.6em;align-content:center;justify-content:start;justify-items:start}
+.carpick b{font:italic 800 1.06em Exo,Arial}.carpick small{color:#a9c2c6;font-size:.8em;line-height:1.2}
+.carpick.chosen{border-color:var(--red);background:linear-gradient(100deg,#f4600c52,#12272dd9 70%)}.carpick.active{outline:2px solid #fff}
+.stats{display:grid;gap:.42em;margin:0 0 1em}.stats div{display:grid;grid-template-columns:8em 1fr 1.6em;align-items:center;gap:.8em;font-weight:600;font-size:.92em}
+.stats i{height:.5em;border-radius:1em;background:linear-gradient(90deg,var(--red),#ffb066) 0/var(--v) 100% no-repeat #ffffff1f}.stats b{text-align:right}
+.swatch.team{flex:1.7;background:#12272d;color:#fff;font-weight:800}
+.garage.pane{scrollbar-gutter:stable}
+#showcar{position:relative}#showcar.busy:after{content:'Loading car…';position:absolute;inset:0;display:grid;place-items:center;color:#cfe3e5;font-weight:700}
+label.typing{position:fixed!important;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));top:8px;z-index:90;background:#0a1c21!important;box-shadow:0 0 0 100vmax #000c;min-height:56px}
+/* Room code */
+dialog.keypad{border:1px solid #ffffff2e;border-top:4px solid var(--red);border-radius:14px;background:#0a1c21;color:#fff;padding:clamp(8px,2.4vh,18px) 16px;width:min(94vw,640px);max-height:96vh;font:700 17px Barlow,Arial;touch-action:manipulation}
+dialog.keypad::backdrop{background:#02080ad9}.keypad h2{margin:0;font:italic 900 clamp(15px,4.6vh,22px) Exo,Arial;text-align:center}
+.keypad .slots{display:flex;justify-content:center;gap:10px;margin:clamp(6px,2vh,14px)}.slots b{width:clamp(38px,12vh,58px);height:clamp(38px,12vh,58px);display:grid;place-items:center;font:italic 900 clamp(22px,7vh,34px) Exo,Arial;background:#ffffff12;border-radius:8px;border-bottom:3px solid #ffffff40}.slots b.at{border-color:var(--red)}
+.keypad .keys{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}.keypad button{min-height:clamp(38px,12.5vh,54px);background:#1b343b;border-radius:8px;font-weight:800}.keypad button:active{background:var(--red)}
+.keypad .ends{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.keypad .ends button{background:#ffffff14}
+@media(orientation:portrait){.keypad .keys{grid-template-columns:repeat(6,1fr)}}
+/* Loading together */
+#loading{background:radial-gradient(circle at 50% 42%,#0f3a44,#061418 72%)}
+#loading .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:.45em 1.4em;width:min(84vw,44em);margin-top:1.1em}#loading .grid2:empty{display:none}
+#loading .grid2 div{display:grid;grid-template-columns:7.5em 1fr 3.6em;gap:.7em;align-items:center;font-weight:700}#loading .grid2 span{border-left:4px solid var(--col);padding-left:.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#loading .grid2 i{height:5px;border-radius:3px;background:linear-gradient(var(--red),var(--red)) 0/var(--v) 100% no-repeat #ffffff24}#loading .grid2 b{text-align:right;font-size:.86em}#loading .ok b{color:#5effb4}#loading .ok i{background:#2ecf8f}
+@media(max-height:480px){#loading .track-icon{height:24vh}#loading h2{font-size:1.9em;margin:.2em 0 0}#loading .bar{margin-top:.8em}#loading p{margin-top:.7em}#loading .grid2{margin-top:.6em}}
+/* Results: standings on the left, what to do next on the right, one scroll bar at most */
+@media(orientation:landscape){
+ .results.pane{width:min(74em,90vw);display:grid;grid-template-columns:1.35fr 1fr;grid-template-rows:auto auto 1fr;column-gap:2.4em;overflow:hidden;height:100%}
+ .results>.eyebrow,.results>h1{grid-column:1/-1}.results h1{margin-bottom:.35em}
+ .results .board2{min-height:0;display:flex;flex-direction:column}.results .board2>.line{display:flex;justify-content:space-between;flex:none}.results .board2 .tip{margin:.6em 0 .4em}
+ .results .scores{max-height:none;flex:1;min-height:0;overflow:auto}.results .next2{overflow:auto;min-height:0;padding:0 .3em .6em}.results .next2 .primary{margin-top:0}
+}
+@media(orientation:landscape) and (max-height:480px){.results.pane{width:auto;margin-right:0;column-gap:1.4em}.results>.eyebrow{display:none}.results h1{font-size:1.5em}.results .line{min-height:2.2em;padding:.35em .8em}.results .board2>.line{padding:.35em .8em}}
+body[data-page=results] #screen{overflow:hidden}
+body[data-page=garage] .pane .sub{display:none}
+.label.first{margin-top:.8em}
+@media(max-height:480px){.garage .eyebrow{display:none}.garage h1{font-size:1.5em;margin:.1em 0 .35em}.garagecars{grid-template-columns:repeat(auto-fill,minmax(11.5em,1fr));gap:.4em;margin:.4em 0 .6em}.carpick{min-height:3.1em;padding:.4em .7em}.garage .tabs button{min-height:2.6em;padding-block:.4em}}
+@media(orientation:landscape){.side #showcar{height:min(58vh,30em)}}
+.credits{font-size:.78em;opacity:.75;margin-top:1.2em}
+@media(pointer:coarse) and (orientation:portrait){
+ body:not(.inner) #art:before{background-size:158vw auto;background-position:84% 10vh;background-color:#061418}
+ body:not(.inner) #art:after{background:linear-gradient(#05080de6,transparent 21%,transparent 38%,#061116 50%,#05090c)}
+}
+@media(orientation:portrait) and (max-width:900px){
+ body[data-page=garage] .side{order:-1;position:sticky;top:0;z-index:3;padding:0 0 8px;background:linear-gradient(#071a1f 88%,#071a1f00)}
+ body[data-page=garage] #showcar{height:23vh}body[data-page=garage] .side p{margin:.2em 0 0}
+}
+@media(orientation:portrait) and (max-width:900px){
+ body[data-page=garage] #screen{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}body[data-page=garage] #screen>*{flex:none}
+ body[data-page=garage] .side{position:sticky;top:0;padding:0 0 10px;background:linear-gradient(#071a1f 90%,#071a1f00)}body[data-page=garage] .pane{padding-top:0}
+ body[data-page=garage] .pane>.eyebrow,body[data-page=garage] .pane>h1{display:none}
+}

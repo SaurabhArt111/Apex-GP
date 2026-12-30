@@ -1,10 +1,10 @@
 {
   "name": "apex-gp",
-  "version": "6.1.0",
+  "version": "7.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node start.mjs",
-    "test": "node checks/racing.mjs && node checks/scene.mjs && node checks/mobile.mjs && node checks/upgrade.mjs && node checks/online.mjs && node checks/feel.mjs"
+    "test": "node checks/racing.mjs && node checks/scene.mjs && node checks/mobile.mjs && node checks/upgrade.mjs && node checks/online.mjs && node checks/feel.mjs && node checks/cars.mjs"
   }
 }

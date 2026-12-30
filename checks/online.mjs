@@ -25,13 +25,17 @@ await until(()=>b.last('room')?.players.length===2,'quick match finds the public
 const stray=client({t:'join',code:'ZZZZ'});await until(()=>stray.last('error'),'bad code');stray.ws.close();
 a.send({t:'start'});
 await until(()=>a.last('start')&&b.last('start'),'start');
-assert.equal(a.last('start').at,b.last('start').at,'both get the same start time');
+assert.equal(a.last('start').at,null,'nobody starts before the others have loaded');
+a.send({t:'load',p:1});b.send({t:'load',p:.5});await until(()=>a.last('loading')?.list?.length===2,'loading progress reaches everyone');
+await sleep(300);assert(!a.last('go'),'the lights wait for the slowest player');
+b.send({t:'load',p:1});await until(()=>a.last('go')&&b.last('go'),'go');
+assert.equal(a.last('go').at,b.last('go').at,'both get the same start time');
 for(const c of [a,b]){
   const m=c.last('start');c.me=m.you;
   c.race=new Race({assist:2,manual:0,cam:0,mode:0,...m.opts,humans:2},m.drivers);c.race.count=0;
   c.race.owned=new Set(c.race.cars.filter(o=>o.id===m.you||m.host&&!o.human).map(o=>o.id));
 }
-await sleep(Math.max(0,a.last('start').at-Date.now()));
+await sleep(Math.max(0,a.last('go').at-Date.now()));
 // 70 ms of lag each way, in real time: how far is each remote car from where its owner really has it, and does it move evenly?
 a.lag=b.lag=70;let worst=0,snap=0,lastPub=0;
 const t0=Date.now(),drive=c=>({[c.me]:{gas:1,brake:0,steer:c.me?.05*Math.sin(c.race.t):0}});
