@@ -146,6 +146,9 @@ export class CanvasRenderer{
     lanes(p,b,q*9.42,q*9.6,'#ddd');
     if(p.z<86)for(let lane of [2.15,4.12])lanes(p,b,q*(lane-.26),q*(lane+.26),'#13131c17');
    }
+   // Entry road, pit lane and exit road beside the straight
+   {const P=tr.pit,z=mod(p.st+tr.L/2,tr.L)-tr.L/2;if(z>P.from&&z<P.out){const o=Math.min(20.8,P.outer(z)),q=sign;lanes(p,b,q>0?9.6:-o,q>0?o:-9.6,'#55585d');if(z>P.from+24&&z<P.out-6)lanes(p,b,q>0?11.2:-11.4,q>0?11.4:-11.2,'#e9e9e4');if(o>15)lanes(p,b,q>0?14.4:-14.6,q>0?14.6:-14.4,'#e8b92e');
+    if(z>P.wallFrom&&z<P.wallTo){lanes(p,b,q>0?10.4:-10.9,q>0?10.9:-10.4,'#c8c8c4');side(p,b,q,0,.9,ix%6<3?'#c3202a':'#e9e9e4',10.4)}}}
    if(ix===0){
     for(let j=0;j<32;j++)for(let m=0;m<4;m++){
      let n=m*.14+.16,l=j*.5-8;
@@ -187,13 +190,13 @@ export class CanvasRenderer{
       poly(ctx,'#3e4046',p.x+q*16*a,p.y-10*a,p.x+q*24*a,p.y-9*a,b.x+q*24*b.a,b.y-9*b.a,b.x+q*16*b.a,b.y-10*b.a);
       if(ix%5===0)rect(x,p.y-10*a,.2*a,10*a,'#313140');
      }else if(main){
-      side(p,b,q,0,8.6,'#cac3bc',18);
+      side(p,b,q,0,8.6,'#cac3bc',21);
       for(let j=0;j<3;j++){
-       side(p,b,q,j*2.65+.45,j*2.65+2.35,j===0?'#242632':sky?'#fbd194':'#465168',18);
-       rect(p.x+q*18*a,p.y-(j*2.65+2.35)*a,.14*a,2*a,'#e1ddda');
+       side(p,b,q,j*2.65+.45,j*2.65+2.35,j===0?'#242632':sky?'#fbd194':'#465168',21);
+       rect(p.x+q*21*a,p.y-(j*2.65+2.35)*a,.14*a,2*a,'#e1ddda');
       }
-      side(p,b,q,7.95,8.25,'#ff2a30',18);
-      side(p,b,q,8.35,8.6,'#2e2a31',17);
+      side(p,b,q,7.95,8.25,'#ff2a30',21);
+      side(p,b,q,8.35,8.6,'#2e2a31',20.5);
      }else if(sky){
        const tw=9*a,th=(7+40*noise(ix))*a,tx=p.x+q*(26+17*noise(ix+1))*a;
        if(ix%4===0){

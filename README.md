@@ -1,16 +1,16 @@
-# Apex GP 8.1
+# Apex GP 9.0
 
-[Read the 8.1 update notes](Apex-GP-v8.1-Updates.md).
+[Read the 9.0 update notes](Apex-GP-v9-Updates.md).
 
 This build is for noncommercial use (see the model credits). Everyone in a room needs the same version.
 
 ## Play now
 
-Open `Apex-GP-v8.1-Play.html` in a recent desktop browser for a self-contained game. The single file includes the graphics, models, fonts, code and notices. For QR invitations or a persistent address for local saves, use the launcher below.
+Open `Apex-GP-v9-Play.html` in a recent desktop browser for a self-contained game. The single file includes the graphics, models, fonts, code and notices. For QR invitations or a persistent address for local saves, use the launcher below.
 
 - For two people on one device, select **Multiplayer → Local split screen**. Select the car for each driver. Use WASD for Player 1 and the arrow keys for Player 2. One connected gamepad controls Player 2.
-- For a phone, slide your left thumb to steer and press Brake with your right. Automatic throttle, other input options and assists are in Settings.
-- For a quick pit test, select **Quick race**, set **5 laps**, switch **Pit stop** to **On** and keep **Box on lap** at **2**. Guided assists make it easier to watch the sequence.
+- On a phone the first race asks how you want to steer: Arrows, Tap sides, Slide or Tilt. Easy steering follows the road, brakes for corners and keeps you off the grass. Change it any time under Settings, Touch controls, together with button size, steering side and vibration.
+- For a quick pit test, select **Quick race**, 5 laps, and press **P** (or BOX) on the first lap.
 - For a five-round season, choose **Championship**. Pick a 2026 team and review the settings before starting. The game saves your standings after each completed round in that browser for the selected local profile. Continue at the same address in the same browser with local storage enabled.
 
 ## Host a room with a QR code
@@ -24,13 +24,17 @@ Use a trusted Wi-Fi network that permits connections between devices. The local 
 
 The room supports up to 8 people and up to 12 cars including AI. Quick Match searches for an open game. Anyone with a valid invite can join an available seat. File or static-host play can use the inherited public peer discovery and relay services for online racing. Availability varies by network. Use nicknames because driver names and positions can pass through public services.
 
-## Pit strategy
+## Pit stops
 
-Pit stops default to Off. The option appears in races of 5, 7, 9 or 10 laps. Short races and time trials bypass the feature. On enables tyre wear and one automatic stop for each driver. Wear gradually affects grip and acceleration. The host selects one lap for the human players, from lap 2 through the penultimate lap. The AI varies its stop by up to one lap around the default midpoint within that window.
+Pit stops are on by default in races of 3 laps or more. No car stops on a fixed lap.
 
-The stop drives itself: the car brakes for the pit lane, keeps to 80 km/h, stops for 2.4 seconds and drives out again. In 3D there is a real lane in front of the garages, a crew of 16 per car and an overhead camera during the tyre change. Cockpit drivers stay in the car. The first set is soft (S), the second is medium (M) and lasts longer. In guided tests the stop costs about 10 to 14 seconds, depending on the circuit.
+- Each car starts on Soft (S, quick, wears fast), Medium (M) or Hard (H, slower, lasts). Choose your own under **Start tyres**.
+- Tyres wear with speed, sliding, kerbs, grass and hard braking. Grip falls slowly at first and quickly in the last third.
+- Hard contacts damage the car. A stop repairs it, which takes about 2.6 seconds longer.
+- Once per lap each team compares the time lost with old tyres or damage with the time a stop costs, and looks at the laps left, a slower car ahead and whether the box is free. The rules are in `dist/strategy.js`.
+- **Who calls the stop** decides whether the team calls you in or only advises. **P**, BOX or View on a gamepad (N for Player 2) asks for a stop, pressing again changes the tyre, and a fourth press cancels. Steering into the entry road also counts.
 
-You can also drive into the pit lane yourself. The 80 km/h limit applies there.
+The stop drives itself: entry road, 80 km/h past the garages, tyre change, exit road. It costs about 9 to 12 seconds. The camera moves once, slowly. Cockpit drivers stay in the car.
 
 ## Safety car
 
@@ -64,6 +68,16 @@ The MP4-X and Hispania F110 remain available outside Championship. Three potenti
 - **Garage → Full 3D view** fills the screen with your car. Drag to turn, pinch or scroll to zoom, or use Front, Side, Rear, Top, Wheel and Cockpit.
 - The first visit asks for your name. Change it later in the Garage.
 - Settings → Name tags shows short tags above nearby AI cars. Real players always have a tag.
+
+## Install as an app
+
+Serve `dist/` from an https address. Settings, App, **Install as an app** shows the steps for the device in use: Android, iPhone and iPad, Windows, Mac, Linux and ChromeOS. The installed game starts offline (online rooms need internet), and a new version is loaded the next time the game opens. Change `VERSION` in `dist/sw.js` on every release.
+
+In full screen, Esc goes one step back. Press F or the full screen button to leave. Safari and Firefox always leave full screen on Esc, so there the game steps back and returns to full screen with the next click.
+
+## Online across networks
+
+Players on different networks connect directly when possible, otherwise through public message relays. **Multiplayer, Connection test** shows which ways are open. The host must keep the game visible while friends join. The relays are free public services without a guarantee; set `globalThis.APEX_RELAY` and `globalThis.APEX_PEER` before `main.js` to use your own.
 
 ## Build and test
 

@@ -1,0 +1,58 @@
+/* Version 9: tyres and pit stops, garage, touch layouts, joining, install */
+.pitstatus{display:flex;align-items:center;gap:.55em;width:max-content;max-width:23em;margin-top:.4em;padding:.36em .8em .36em .5em;font:700 .95em Barlow,sans-serif;color:#fff;background:#061417d9;border-radius:.3em;border-left:.2em solid #ffffff30}
+.pitstatus small{font-size:.88em;font-weight:600;color:#c6d6d9;display:inline-flex;align-items:center;gap:.4em;white-space:nowrap}.pitstatus .ty{font-size:.86em}
+.pitstatus.now{border-color:var(--red);background:#3a1604e6}.pitstatus.now small,.pitstatus .box{color:#ffb98a}
+.life{display:block;width:3.6em;height:.46em;border-radius:1em;background:#ffffff26;overflow:hidden}.life i{display:block;height:100%;background:#39d98a;border-radius:1em}.life.mid i{background:#ffc53a}.life.bad i{background:#ff4d4d}
+.pittime{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);min-width:19em;padding:.55em 1.3em .7em;background:#041419e8;color:#fff;border-radius:.6em;text-align:center;z-index:4;border-top:3px solid #ff3b3b}.pittime[hidden]{display:none}.pittime.go{border-color:#2fe08a}
+.pittime small{color:#ffab78;font-weight:700}.pittime strong{display:block;font:italic 800 2.1em/1.1 Exo,sans-serif;font-variant-numeric:tabular-nums}
+.pittime ol{display:flex;gap:.35em;margin:.35em 0 0;padding:0;list-style:none}.pittime li{flex:1;padding-top:.35em;border-top:.24em solid #ffffff2b;font-size:.8em;font-weight:700;color:#94abaf;white-space:nowrap}.pittime li.on{border-color:var(--red);color:#fff}.pittime.go li.on{border-color:#2fe08a}
+.pittime:not(.work){min-width:9em}.pittime:not(.work) ol{display:none}.split .pittime{bottom:14%;min-width:12em}.split .pittime ol{display:none}
+#game:not(.touchmode) .hud .left .board{margin-top:.4em}
+#tools [data-game=box]{font:italic 800 .95em Exo,Arial;width:auto;padding:0 .8em}
+.boxsoon #tools [data-game=box]:not([data-p="1"]){border-color:#ff9a5c;color:#ffb98a}.boxnow #tools [data-game=box]:not([data-p="1"]){background:var(--red)!important;color:#fff!important;border-color:#fff}
+
+/* Garage: name on the left and figures on the right, both under the car */
+.carfoot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:1.6em;align-items:start;text-align:left;margin-top:.5em}
+.carwho .sport{font-size:1.5em;overflow-wrap:anywhere;line-height:1.1}.carwho .sub{margin:.35em 0 .8em;line-height:1.3}.carwho .open3d{margin:0}
+.carfoot .stats{margin:0;gap:.5em}.carfoot .stats div{grid-template-columns:7.4em 1fr 1.3em;gap:.7em;font-size:.94em}
+@media(orientation:landscape){.side.carside{width:min(46vw,54em);right:4vw}.carside #showcar{height:min(50vh,27em)}body[data-page=garage] .pane.garage,body[data-page=profile] .pane.garage{width:min(40vw,46em)}}
+@media(orientation:landscape) and (max-height:480px){.carside #showcar{height:40vh}.carfoot{gap:1em;margin-top:0}.carfoot .stats{gap:.16em}.carfoot .stats div{font-size:.86em}.carwho .sport{font-size:1.2em}.carwho .sub{margin:.1em 0 .35em}.carwho .sub br,.carwho .sub br~*{display:none}.carwho .open3d{padding:.35em .8em;font-size:.9em}}
+@media(orientation:portrait){.carfoot{gap:.8em;margin-top:.2em}.carfoot .stats{gap:.22em}.carfoot .stats div{grid-template-columns:6.4em 1fr 1em;gap:.4em;font-size:.82em}.carwho .sport{font-size:1.2em}.carwho .sub{margin:.15em 0 .4em;font-size:.9em}.carwho .open3d{padding:.4em .7em;font-size:.88em}}
+
+/* Race buttons for thumbs. Both lower corners belong to the player, the middle stays free. */
+#game.touchmode:not(.duo){--pad:1}#game.touchmode.pad-small{--pad:.84}#game.touchmode.pad-large:not(.duo){--pad:1.2}
+#game.touchmode:not(.duo) .touch{padding-left:max(18px,var(--sl) + 8px);padding-right:max(18px,var(--sr) + 8px);bottom:max(16px,var(--sb))}
+#game.touchmode:not(.duo) .touch>div{gap:calc(12px*var(--pad))}
+#game.touchmode:not(.duo) .touch [data-hold=left],#game.touchmode:not(.duo) .touch [data-hold=right]{width:calc(min(118px,31vh)*var(--pad));height:calc(min(118px,31vh)*var(--pad));min-width:0;min-height:0;border-radius:24px}
+#game.touchmode:not(.duo) .touch [data-hold=left] svg,#game.touchmode:not(.duo) .touch [data-hold=right] svg{width:52%;height:52%;stroke-width:3.2}
+#game.touchmode:not(.duo) .touch [data-hold=brake],#game.touchmode.autogas:not(.duo) .touch [data-hold=brake]{min-width:calc(112px*var(--pad));min-height:calc(min(104px,27vh)*var(--pad));border-radius:22px;font-size:calc(17px*var(--pad))}
+#game.touchmode:not(.duo) .touch [data-hold=gas]{min-width:calc(104px*var(--pad));min-height:calc(min(128px,34vh)*var(--pad));border-radius:22px;font-size:calc(17px*var(--pad))}
+#game.touchmode:not(.duo) .touch [data-hold=boost],#game.touchmode.autogas:not(.duo) .touch [data-hold=boost]{min-height:calc(min(56px,15vh)*var(--pad));border-radius:18px;font-size:calc(16px*var(--pad))}
+#game.touchmode.sides:not(.duo) .touch [data-hold=boost]{min-width:calc(120px*var(--pad));min-height:calc(min(86px,23vh)*var(--pad))}
+#game.touchmode:not(.duo) .touch .steering-rail{width:min(38vw,calc(250px*var(--pad)));height:calc(78px*var(--pad))}
+#game.touchmode:not(.duo) .touch button:before{inset:-12px}
+#game.lefty .touch{flex-direction:row-reverse}#game.lefty .touch .shifter{left:auto;right:max(3vw,var(--sr) + 10px)}
+#game.sides:not(.duo):before,#game.sides:not(.duo):after{content:'';position:absolute;z-index:3;top:0;bottom:0;width:34%;pointer-events:none;opacity:0;transition:opacity .12s}
+#game.sides:before{left:0;background:linear-gradient(90deg,#f4600c4d,transparent)}#game.sides:after{right:0;background:linear-gradient(-90deg,#f4600c4d,transparent)}#game.tapL:before,#game.tapR:after{opacity:1!important}
+#game.touchmode:not(.duo) #tools button{width:46px;height:44px}#game.touchmode:not(.duo) #tools [data-game=box]{width:auto;min-width:64px;font-size:16px}
+#game.touchmode:not(.duo) #tools [data-game=reset]{display:none}#game.touchmode.help:not(.duo) #tools [data-game=reset]{display:grid;background:var(--red)}
+#game.touchmode:not(.duo) .hud.withPit .mapbox{top:calc(max(8px,var(--st)) + 6.1em)}#game.touchmode:not(.duo) .pitstatus{font-size:.92em}#game.touchmode:not(.duo) .pitstatus small{display:none}#game.touchmode:not(.duo) .pitstatus.now small{display:inline-flex}
+#game.touchmode:not(.duo) .pittime{bottom:auto;top:26%;min-width:16em}
+@media(max-height:410px) and (orientation:landscape){#game.touchmode:not(.duo) .hud.withPit .mapbox{width:8.5em;height:6em}#game.touchmode:not(.duo) .pittime{top:auto;bottom:4%;font-size:.9em}}
+@media(orientation:portrait){#game.touchmode:not(.duo) .hud.withPit .turn{top:calc(max(8px,var(--st)) + 6.4em);left:auto;right:calc(max(10px,var(--sr)) + 56px);transform:none}#game.touchmode:not(.duo) .pittime{top:30%}#game.touchmode:not(.duo) .touch [data-hold=left],#game.touchmode:not(.duo) .touch [data-hold=right]{width:calc(min(96px,23vw)*var(--pad));height:calc(min(96px,23vw)*var(--pad))}#game.touchmode:not(.duo) .touch{padding-left:12px;padding-right:12px}#game.touchmode:not(.duo) .hud .gauge{bottom:calc(max(10px,var(--sb)) + 150px)}}
+
+/* Choosing the controls */
+dialog.padask{margin:auto;border:1px solid #ffffff2e;border-top:4px solid var(--red);border-radius:16px;background:#0a1c21;color:#fff;padding:clamp(10px,3vh,24px) clamp(12px,3vw,28px);width:min(94vw,660px);max-height:96dvh;overflow:auto;font:500 16px/1.3 Barlow,Arial}
+dialog.padask::backdrop{background:#02080ad9}.padask h2{margin:0 0 .55em;font:italic 900 clamp(19px,5.4vh,28px)/1.05 Exo,Arial;text-align:center}
+.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.pads button{display:grid;justify-items:center;gap:2px;padding:10px 6px;border:2px solid #ffffff24;border-radius:12px;background:#12272d;color:#fff}.pads svg{width:min(100%,130px);height:auto;aspect-ratio:120/74}.pads b{font:italic 800 17px Exo,Arial}.pads small{color:#a9c2c6;font-size:13px}
+.pads [aria-pressed=true]{border-color:var(--red);background:#f4600c30;color:#fff}
+.ticks{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.ticks button{flex:1 1 9em;display:flex;align-items:center;justify-content:center;gap:.6em;min-height:46px;border-radius:10px;background:#ffffff12;color:#fff;font-weight:700}.ticks i{width:20px;height:20px;border-radius:6px;border:2px solid #ffffff70}.ticks [aria-pressed=true] i{background:var(--red);border-color:var(--red);display:grid;place-items:center}.ticks [aria-pressed=true] i:before{content:'';width:5px;height:10px;margin-top:-3px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.padask .go{width:100%;min-height:52px;border-radius:12px;background:var(--red);color:#fff;font:italic 900 20px Exo,Arial}.padask p{margin:.6em 0 0;text-align:center;color:#a9c2c6;font-size:14px}
+@media(orientation:portrait){.pads{grid-template-columns:1fr 1fr}}@media(max-height:400px){.padask p{display:none}.pads button{padding:6px}.pads svg{width:min(100%,100px)}.ticks{margin:8px 0}.ticks button{min-height:40px}.padask .go{min-height:44px}}
+
+/* Joining and the connection test */
+.steps{list-style:none;margin:0 0 1.2em;padding:0;display:grid;gap:.45em}.steps li{position:relative;padding:.6em .9em .6em 2.7em;border-radius:.4em;background:#ffffff0f;color:#9db4b8;font-weight:700}
+.steps li:before{content:'';position:absolute;left:.9em;top:50%;width:1em;height:1em;margin-top:-.5em;border-radius:50%;border:2px solid #ffffff40;box-sizing:border-box}
+.steps .now{color:#fff}.steps .now:before{border-color:#ffffff30;border-top-color:var(--red);animation:spin .9s linear infinite}.steps .ok{color:#fff}.steps .ok:before{background:#2ecf8f;border-color:#2ecf8f}.steps .no:before{background:#ff5a4d;border-color:#ff5a4d}
+@keyframes spin{to{transform:rotate(1turn)}}.steps.big b{display:block}.steps small{font-weight:500;color:#a9c2c6}
+.install ol{margin:0 0 1.2em;padding-left:1.3em;line-height:1.55;color:#fff}.install li{padding:.15em 0}

@@ -1,38 +1,96 @@
 {
-  "name": "Apex GP Formula Racing",
-  "short_name": "Apex GP",
-  "start_url": "./",
-  "scope": "./",
-  "display": "fullscreen",
-  "display_override": [
-    "fullscreen",
-    "standalone"
-  ],
-  "background_color": "#090b10",
-  "theme_color": "#090b10",
-  "icons": [
+ "name": "Apex GP Formula Racing",
+ "short_name": "Apex GP",
+ "start_url": "./",
+ "scope": "./",
+ "display": "fullscreen",
+ "display_override": [
+  "fullscreen",
+  "standalone",
+  "minimal-ui"
+ ],
+ "background_color": "#090b10",
+ "theme_color": "#090b10",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "id": "./",
+ "description": "Open-wheel 3D racing with pit stops, online rooms and split screen",
+ "lang": "en",
+ "orientation": "landscape",
+ "categories": [
+  "games",
+  "sports",
+  "entertainment"
+ ],
+ "dir": "ltr",
+ "prefer_related_applications": false,
+ "launch_handler": {
+  "client_mode": "focus-existing"
+ },
+ "screenshots": [
+  {
+   "src": "shot-wide.jpg",
+   "sizes": "1280x720",
+   "type": "image/jpeg",
+   "form_factor": "wide",
+   "label": "Pit stop in a race"
+  },
+  {
+   "src": "shot-tall.jpg",
+   "sizes": "720x1280",
+   "type": "image/jpeg",
+   "form_factor": "narrow",
+   "label": "Main menu"
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "Quick race",
+   "url": "./#/quick-race",
+   "icons": [
     {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    },
-    {
-      "src": "icon-maskable.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+     "src": "icon-192.png",
+     "sizes": "192x192"
     }
-  ],
-  "id": "./",
-  "description": "Open-wheel 3D racing with split screen",
-  "lang": "en",
-  "orientation":"landscape",
-  "categories": [
-    "games"
-  ]
+   ]
+  },
+  {
+   "name": "Multiplayer",
+   "url": "./#/multiplayer",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Garage",
+   "url": "./#/garage",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ]
 }

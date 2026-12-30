@@ -147,8 +147,8 @@ export function realCar(info,{hero=true,ghost=false}={}){
  const hidden=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide}),solid=carPart({color:'#fff',vertexColors:true,roughness:.38,metalness:.2}),far=add(farGeometry(info),hidden);
  far.castShadow=true;
  G.spare=[solid,hidden];G.far=on=>{if(G.isFar===on)return;G.isFar=on;far.material=on?solid:hidden;near.visible=!on};G.far(false);
- // During a tyre change the wheels are off the car. Fresh tyres carry a yellow ring instead of a red one.
- G.service=on=>{if(G.on!==on){G.on=on;for(const w of G.wheels)w.pivot.visible=!!on}};G.ring=yellow=>{if(G.yellow!==yellow){G.yellow=yellow;band.color.set(yellow?'#f3c22e':'#e8202c')}};
+ // During a tyre change the wheels are off the car. The ring shows the tyre: red soft, yellow medium, white hard.
+ G.service=on=>{if(G.on!==on){G.on=on;for(const w of G.wheels)w.pivot.visible=!!on}};G.ring=k=>{if(G.kind!==k){G.kind=k;band.color.set(['#e8202c','#f3c22e','#f2f4f6'][k]||'#e8202c')}};
  G.cockpit=(on,c,race)=>{helmet.visible=!on;if(glass)glass.visible=!on;if(rim)rim.visible=on;if(strut)strut.visible=!on||!rim;if(on&&c&&G.dash)G.dash(c,race)};G.cockpit(false);
  G.updateWheels=(angle,distance)=>{
   const a=clampTurn(angle);turn+=(a-turn)*.3;if(rim)rim.rotation.z=-turn*1.25;

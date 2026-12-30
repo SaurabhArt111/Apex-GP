@@ -11,7 +11,7 @@ for(let [w,h] of [[320,568],[390,844],[844,195],[1024,768]]){
   assert(!input.start(pid+2,i,'pedals',w*.85,h*.45,w,h));
   input.move(pid,w*(i?.03:.49),h*.55);
   input.move(pid+1,w*.72,h*(i?.94:.11));
-  assert.equal(input.read(i).steer,i?-1:1);
+  assert(Math.abs(input.read(i).steer-(i?-1:1))<1e-9);
   assert.equal(input.read(i).gas,i?0:1);
   assert.equal(input.read(i).brake,i?1:0);
  }
@@ -29,7 +29,7 @@ input.start(1,0,'key:gas');input.start(2,0,'key:gas');input.end(1);
 assert.equal(input.read(0).gas,1);input.end(2);assert.equal(input.read(0).gas,0);
 input.start(5,1,'key:boost');assert.equal(input.read(1).gas,1);
 input.start(6,1,'key:brake');assert.equal(input.read(1).gas,0);
-assert.equal(displayMode(0,true),1);assert.equal(displayMode(0,false),3);assert.equal(displayMode(2,false),2);
+assert.equal(displayMode(0,true),2);assert.equal(displayMode(0,false),3);assert.equal(displayMode(2,false),2);
 console.log('Gesture axes, multitouch, cancellation, drift, two drivers and touch overrides passed');
 let invoked=0;
 const std={documentElement:{requestFullscreen(opts){assert.equal(opts.navigationUI,'hide');invoked++}},exitFullscreen(){invoked++}};
@@ -45,6 +45,7 @@ for(let type of ['selectstart','contextmenu','dragstart']){
 }
 let manifest=JSON.parse(fs.readFileSync('dist/game.webmanifest'));
 assert.equal(manifest.display,'fullscreen');
-for(let {src} of manifest.icons)assert(fs.existsSync('dist/'+src));
+assert(manifest.screenshots.some(s=>s.form_factor==='wide')&&manifest.screenshots.some(s=>s.form_factor==='narrow'));
+for(let {src} of [...manifest.icons,...manifest.screenshots])assert(fs.existsSync('dist/'+src));
 console.log('Standard and WebKit fullscreen handlers, fallback, selection suppression and app manifest passed');
 

@@ -3,7 +3,7 @@
 // It speaks the small part of MQTT 3.1.1 that the game needs. Public services are free, for light use, and carry no guarantee:
 // anyone could read the car positions and driver names there, so never send anything private this way.
 // To use your own service set globalThis.APEX_RELAY=['wss://your-broker:8084/mqtt'] before main.js loads.
-const SERVERS=globalThis.APEX_RELAY||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt'];
+const SERVERS=globalThis.APEX_RELAY||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const str=s=>{const b=enc.encode(s);return [b.length>>8,b.length&255,...b]};
 const packet=(head,body)=>{const out=[head];let n=body.length;do{let b=n%128;n=n>>7;if(n)b|=128;out.push(b)}while(n);const r=new Uint8Array(out.length+body.length);r.set(out);r.set(body,out.length);return r};
@@ -44,5 +44,7 @@ export class Relay{
   get ready(){return this.lines.some(l=>l.ready)}
   // Keep the line that answered and one spare on another service.
   trim(line){const spare=this.lines.find(l=>l!==line&&l.ready)||this.lines.find(l=>l!==line);for(const l of this.lines)if(l!==line&&l!==spare)l.close();this.lines=[line,spare].filter(Boolean)}
+  // After the phone slept or changed network: open the dead lines again at once.
+  wake(){if(this.shut)return;this.lines=this.lines.map(l=>{if(l.ready&&l.ws?.readyState===1||l.ws?.readyState===0)return l;l.close();return this.make(l.url)})}
   close(){this.shut=true;for(const l of this.lines)l.close()}
 }

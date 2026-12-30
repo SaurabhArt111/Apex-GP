@@ -1,4 +1,5 @@
 import {colours,fmt,clamp,mod,mix,rpm,corners} from './simulation.js';
+import {TYRES} from './strategy.js';
 const esc=n=>String(n).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const elTouch=box=>box.closest('#game')?.classList.contains('touchmode');
 const gapText=s=>(s<0?'−':'+')+Math.abs(s).toFixed(s>99||s<-99?0:1);
@@ -15,16 +16,25 @@ export function proximity(r,c){
  }
  return levels;
 }
-// Pit stop: tyre state under the position, and a small timer while the car is in the pit lane.
-function showStop(h,c,lap){
+// Tyres, damage and what the engineer thinks, plus a small timer while the car is in the pit lane.
+export const tyreIcon=k=>'<i class="ty" style="--ink:'+TYRES[k].ink+'">'+TYRES[k].name[0]+'</i>';
+function showStop(h,r,c,slow,touch,id){
  if(!h.pit){
    h.box.classList.add('withPit');h.pit=document.createElement('div');h.pit.className='pitstatus';h.box.querySelector('.left .topbox').after(h.pit);
-   h.stop=document.createElement('div');h.stop.className='pittime';h.stop.hidden=true;h.stop.innerHTML='<small>Pit lane</small><strong></strong>';h.box.append(h.stop);h.timeLeft=h.stop.lastChild;
+   h.stop=document.createElement('div');h.stop.className='pittime';h.stop.hidden=true;h.stop.innerHTML='<small>Pit lane</small><strong></strong><ol><li>Jacks</li><li>Wheels off</li><li>New tyres</li><li>Go</li></ol>';h.box.append(h.stop);h.timeLeft=h.stop.querySelector('strong');h.steps=[...h.stop.querySelectorAll('li')];
  }
- const held=c.pit?.hold||0,status='<b>Tyres '+Math.round(100*c.tyre)+'%</b>'+(c.pit?'Auto pit':c.served?'Stop complete':lap===c.boxLap?'Box this lap':'Box on lap '+c.boxLap);
- if(h.lastPit!==status){h.lastPit=status;h.pit.innerHTML=status}
- h.stop.hidden=!c.pit;
- if(c.pit){const t=held>0&&!c.served?held.toFixed(1)+' s':c.served?(c.v<16?held.toFixed(1)+' s · Go!':'Exit'):'80 km/h limit';if(h.timeLeft.textContent!==t)h.timeLeft.textContent=t}
+ if(slow){
+  const left=Math.max(0,Math.round(100*c.tyre)),ask=c.human&&!c.finish?r.advice(c):null;
+  const word=c.inpit?'In the pit lane':c.call?'<b class="box">Box this lap</b>'+tyreIcon(c.call-1):ask?.stop?'Stop now: '+ask.why:left<22?'Tyres are going off':c.damage>.25?'Front wing damaged':c.stops?'Stopped '+(c.stops>1?c.stops+' times':'once'):TYRES[c.comp].name+' tyres';
+  const status=tyreIcon(c.comp)+'<span class="life'+(left<22?' bad':left<45?' mid':'')+'"><i style="width:'+left+'%"></i></span><b>'+left+'%</b><small>'+word+(c.damage>.25&&!c.inpit?' · damage '+Math.round(c.damage*100)+'%':'')+'</small>';
+  if(h.lastPit!==status){h.lastPit=status;h.pit.innerHTML=status}
+  h.pit.classList.toggle('now',!!(c.call||ask?.stop)&&!c.inpit);
+ }
+ h.stop.hidden=!c.inpit;
+ if(c.inpit){
+  const need=c.need||2.4,held=c.hold||0,u=held/need,t=c.fresh?held.toFixed(1)+' s':held>0?held.toFixed(1)+' s':'80 km/h';if(h.timeLeft.textContent!==t)h.timeLeft.textContent=t;
+  const at=c.fresh?4:held<=0?0:u<.2?1:u<.4?2:u<.9?3:4;if(h.at!==at){h.at=at;h.steps.forEach((e,i)=>e.className=i<at?'on':'');h.stop.classList.toggle('go',!!c.fresh);h.stop.classList.toggle('work',at>0)}
+ }
 }
 export class HUD {
  constructor(el,race){
@@ -100,7 +110,7 @@ export class HUD {
      });
      set(h.pos,r.trial?'<label>Time trial</label>':'<label>'+(r.duo?'P'+(i+1)+' · ':'')+'Pos</label><b>'+c.rank+'</b><small> / '+r.total+'</small>');
      set(h.lap,'<label>Lap</label><b>'+lap+'</b><small> / '+r.laps+'</small>');
-     if(c.boxLap)showStop(h,c,lap);
+     if(c.pits)showStop(h,r,c,slow);
      h.timer.textContent=c.finish?fmt(c.last):fmt(Math.max(.00001,cur));
      if(!r.duo){
        if(slow){
@@ -108,7 +118,7 @@ export class HUD {
         const from=clamp(c.rank-4,0,Math.max(0,r.order.length-7)),rows=r.order.filter(o=>!o.gone).slice(from,from+7);
         set(h.board,r.trial?'<div>Last <b>'+fmt(c.last)+'</b></div>':rows.map(o=>{
          const g=(c.s-o.s)/Math.max(18,(o.rank<c.rank?c:o).v);
-         return '<div class="entry '+(o===c?'me':'')+(o.away?' away':'')+'" style="--col:'+colours[o.color]+'"><b>'+o.rank+'</b><span>'+(o.boxLap?'<i class="ty'+(o.served?' m">M':'">S')+'</i>':'')+(o.human&&o!==c?'● ':'')+esc(o.name)+'</span><span>'+(o.finish?'Done':o.pit?'PIT':o===c?'You':o.away?'Offline':r.t<4?'':gapText(g))+'</span></div>'}).join(''));
+         return '<div class="entry '+(o===c?'me':'')+(o.away?' away':'')+'" style="--col:'+colours[o.color]+'"><b>'+o.rank+'</b><span>'+(o.pits?tyreIcon(o.comp??1):'')+(o.human&&o!==c?'● ':'')+esc(o.name)+'</span><span>'+(o.finish?'Done':o.inpit?'PIT':o===c?'You':o.away?'Offline':r.t<4?'':gapText(g))+'</span></div>'}).join(''));
        }
        [...h.sectors.children].forEach((e,k)=>e.className=(h.result?.[k]&&(k<h.mark||h.wipe>r.t)?h.result[k]:k===h.mark&&r.count<=0?'now':''));
        const ctx=h.map;ctx.clearRect(0,0,560,400);ctx.drawImage(this.base,0,0);
@@ -134,7 +144,7 @@ export class HUD {
        h.start.classList.toggle('go',r.count<=0);
        set(h.start,r.count>0?Array.from({length:5},(_,j)=>'<i class="'+(j<Math.floor((3.5-r.count)*1.9)?'lit':'')+'"></i>').join(''):'Go!');
      }
-     const msg=away?(c.finish?c.name+' finished P'+c.rank:''):c.finish?(r.trial?'Finished':'Finished P'+c.rank):c.promptTime>0?c.prompt:c.pit?'':tr.paved(c.s,c.d)?'Pit lane · 80 km/h':Math.abs(c.d)>9.35?'Off track':h.stuck>45?(elTouch(h.box)?'Stuck? Tap reset':'Stuck? Press '+(i?'O':'R')):r.t>1&&r.t<5&&c.v<3?(elTouch(h.box)?'Hold GAS':('Accelerate · '+(i?'↑':'W'))):c.split&&r.t-c.split<3?'Lap '+c.lap+' · '+fmt(c.last)+(c.last<=c.best&&c.lap>1?' · Best':''):r.cfg.manual&&rev>.98&&c.gear<8?'Shift up':c.boost?'ERS active':c.draft?'Slipstream':'';
+     const msg=away?(c.finish?c.name+' finished P'+c.rank:''):c.finish?(r.trial?'Finished':'Finished P'+c.rank):c.promptTime>0?c.prompt:c.inpit?'':tr.paved(c.s,c.d)&&c.d>9.35?'Pit entry':Math.abs(c.d)>9.35?'Off track':h.stuck>45?(elTouch(h.box)?'Stuck? Tap reset':'Stuck? Press '+(i?'O':'R')):r.t>1&&r.t<5&&c.v<3?(elTouch(h.box)?'Hold GAS':('Accelerate · '+(i?'↑':'W'))):c.split&&r.t-c.split<3?'Lap '+c.lap+' · '+fmt(c.last)+(c.last<=c.best&&c.lap>1?' · Best':''):r.cfg.manual&&rev>.98&&c.gear<8?'Shift up':c.boost?'ERS active':c.draft?'Slipstream':'';
      h.message.hidden=!msg||r.t<1;if(h.message.textContent!==msg)h.message.textContent=msg;
      h.message.classList.toggle('flag',!!c.finish);
    });
@@ -210,6 +220,8 @@ export class Sound{
     const v=this.voices[i];play(v,c,r.duo?.62:1);
     if(c.flash>0&&!v.hit){this.blip(62,.26,.5);this.blip(190,.09,.2,'square')}
     v.hit=c.flash>0;
+    // Wheel guns: a rattle to loosen, a clunk as the wheels go on, a rattle to fasten, and the car dropping off its jacks.
+    if(c.inpit&&c.hold>0&&!c.fresh){const h=c.hold/(c.need||2.4)*2.2,k=h<.04?0:h<.44?1:h<1.3?2:h<1.8?3:h<2.02?4:5;if((k===1||k===3)&&t>(v.gun||0)){v.gun=t+.045;this.blip(1500+Math.random()*900,.05,.09,'square');this.blip(260,.04,.09,'sawtooth')}if(v.stage!==k){v.stage=k;if(k===2)this.blip(150,.12,.25,'square');if(k===5)this.blip(70,.2,.45)}}else v.stage=-1;
    });
    if(!r.duo)this.voices[1].gain.gain.setTargetAtTime(0,t,.05);
    const c=r.humans[0];let near=null,far=70;

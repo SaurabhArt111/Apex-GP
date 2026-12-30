@@ -37,11 +37,9 @@ dialog.qrbig{margin:auto;padding:1.3em;border-radius:1em;border:1px solid #fffff
 .home .tile>span{gap:1em;padding-left:1.3em}
 .home .tile b{font-size:1.32em}
 body[data-page=setup] .pitinfo{display:block}
-.pitstatus{display:flex;gap:.62em;font:bold .97em Barlow,sans-serif;align-items:center;margin-top:.4em;width:max-content;padding:.3em .7em;color:white;background:#031115d9;border-radius:.2em;border-left:.2em solid #ff7622}
-.pitstatus b{color:#ffd192}
 @media(max-aspect-ratio:1/1){.cupgrid{grid-template-columns:1fr}.home .tile{min-height:6.55vh}.home .menu{gap:.8vh}.home{margin-bottom:1vh}}
 @media(max-height:550px) and (orientation:landscape){.home .tile{min-height:10.7vh}.home .menu{gap:.85vh}.home .eyebrow{margin-bottom:.65em}.home .tile b{font-size:1.12em}.home .tile svg{width:1.4em}.cupgrid{gap:2.4vw}.cup .row{font-size:.87em}.cup .value{gap:.5em}.cup .primary b{font-size:1.06em}}
 
 #game.touchmode:not(.duo) .hud.withPit .mapbox{top:calc(max(8px,var(--st)) + 6em)}
 .mpchoice:hover:not(.active){border-color:#fb9457}
-@media(max-height:410px) and (orientation:landscape){#game.touchmode:not(.duo) .hud.withPit .mapbox{width:8.5em;height:6em}.hud.withPit .pitstatus{font-size:.87em}}
+@media(max-height:410px) and (orientation:landscape){#game.touchmode:not(.duo) .hud.withPit .mapbox{width:8.5em;height:6em}}

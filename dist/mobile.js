@@ -6,7 +6,7 @@ export class TouchInput {
   start(pointer,driver,kind,x,y,w,h){
     if(!['held','steer','pedals'].includes(kind)&&!kind.startsWith('key:'))return false;
     if(!kind.startsWith('key:')&&[...this.contacts.values()].some(p=>p.driver===driver&&p.kind===kind))return false;
-    let range=kind==='steer'?clamp(w*.085,42,74):clamp(h*.17,34,70);
+    let range=kind==='steer'?clamp(w*.11,54,96):clamp(h*.17,34,70);
     this.contacts.set(pointer,{driver,kind,x,y,range,value:0});return true;
   }
   move(pointer,x,y){
@@ -55,7 +55,10 @@ export class Tilt{
   }
 }
 export const isTouchScreen=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
-export const displayMode=(value,coarse)=>value===0?(coarse?1:3):value;
+// Automatic: arrow buttons when a finger is the main pointer, nothing on computers, also those with a touch screen.
+export const displayMode=(value,coarse)=>value===0?(coarse?2:3):value;
+let touched=false;globalThis.addEventListener?.('pointerdown',e=>{if(e.pointerType==='touch')touched=true;else if(e.pointerType==='mouse')touched=false},true);
+export const thumbDevice=()=>matchMedia('(pointer: coarse)').matches||touched;
 export function blockSelection(doc){
   const ignore=e=>{if(!e.target.closest?.('input,textarea,[contenteditable="true"]'))e.preventDefault()};
   for(let event of ['selectstart','dragstart','contextmenu'])doc.addEventListener(event,ignore);
@@ -77,9 +80,10 @@ export async function toggleNative(doc){
     return 'entered';
   }catch{return 'unsupported'}
 }
-export function installDisplay(onPause,toast,outside=()=>{}){
+export function installDisplay(onPause,toast,outside=()=>{},back=()=>{}){
   const d=document,root=d.documentElement;
-  const app=()=>!!navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  // Asked once: a normal page in full screen would later look like an installed app.
+  const installed=!!navigator.standalone||['standalone','fullscreen','minimal-ui','window-controls-overlay'].some(m=>matchMedia('(display-mode: '+m+')').matches),app=()=>installed;
   const apple=/iPad|iPhone|iPod/i.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
   const dialog=d.createElement('dialog');
   dialog.id='displayGuide';
@@ -103,7 +107,27 @@ export function installDisplay(onPause,toast,outside=()=>{}){
       'This browser blocked fullscreen. Open the game directly in your browser and tap Fullscreen again, or install Apex GP from your browser menu.';
     if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');
   };
-  for(let e of ['fullscreenchange','webkitfullscreenchange'])d.addEventListener(e,sync);
+  // Esc means "back" in this game. Chrome and Edge let a page keep the key while in full screen.
+  // Other browsers always leave full screen on Esc: then the game goes one step back and returns to full screen with the next click or key.
+  let wanted=false,again=false,escAt=0,lastExit=-1e9;
+  const hold=()=>{try{navigator.keyboard?.lock?.(['Escape'])?.catch?.(()=>{})}catch{}};
+  const free=()=>{try{navigator.keyboard?.unlock?.()}catch{}};
+  addEventListener('keydown',e=>{if(e.code==='Escape')escAt=performance.now()},true);
+  const restore=async e=>{
+    if(!again||e.code==='Escape'||e.code==='KeyF')return;again=false;
+    if(nativeActive(d))return;if(await toggleNative(d)==='entered'){hold();if(isPhone())try{await screen.orientation.lock('landscape')}catch{}}else wanted=false;
+  };
+  for(const e of ['pointerup','keydown'])addEventListener(e,restore,true);
+  const changed=()=>{
+    sync();
+    if(nativeActive(d)){hold();return}
+    free();if(!wanted||d.hidden)return;
+    const now=performance.now();
+    if(now-lastExit<4000){wanted=again=false;toast('Full screen is off');return}
+    lastExit=now;again=true;if(now-escAt>400)back();escAt=now;
+    toast(isTouchScreen()?'Tap to go back to full screen':'Next click returns to full screen. Press F to leave it.');
+  };
+  for(let e of ['fullscreenchange','webkitfullscreenchange'])d.addEventListener(e,changed);
   for(let e of ['fullscreenerror','webkitfullscreenerror'])d.addEventListener(e,fallback);
   // Some viewers show only black in full screen. The first time, leave it again unless the player can see it and taps.
   const seen=v=>{try{if(v===undefined)return localStorage.getItem('apexFull7');localStorage.setItem('apexFull7',v)}catch{}return null};
@@ -111,13 +135,15 @@ export function installDisplay(onPause,toast,outside=()=>{}){
   const keep=()=>{
     if(!isTouchScreen()||seen()==='ok'||guard)return;
     const bar=d.createElement('div');bar.id='keepfull';bar.innerHTML='<b>Full screen is on</b><span>Tap anywhere to keep it</span><i></i>';d.body.append(bar);
-    const stop=ok=>{clearTimeout(guard);guard=null;bar.remove();removeEventListener('pointerdown',yes,true);if(ok)seen('ok');else{seen('no');if(nativeActive(d))toggleNative(d);toast('Full screen switched off again')}};
+    const stop=ok=>{clearTimeout(guard);guard=null;bar.remove();removeEventListener('pointerdown',yes,true);if(ok)seen('ok');else{seen('no');wanted=false;if(nativeActive(d))toggleNative(d);toast('Full screen switched off again')}};
     const yes=()=>stop(true);guard=setTimeout(()=>stop(false),6500);setTimeout(()=>guard&&addEventListener('pointerdown',yes,true),350);
   };
   async function toggle(){
     if(inApp()){outside('full');return}
+    if(again){again=wanted=false;toast('Full screen is off');return}
+    const leaving=nativeActive(d);wanted=!leaving;
     const state=await toggleNative(d);
-    if(state==='entered')keep();
+    if(state==='entered'){keep();hold()}else if(state==='unsupported')wanted=false;
     if(state==='unsupported')fallback();
     sync();
   }
@@ -125,7 +151,7 @@ export function installDisplay(onPause,toast,outside=()=>{}){
   async function landscape(){
     if(!isPhone()||inApp())return false;
     try{
-      if(!nativeActive(d)&&!app()){if(seen()==='no'||await toggleNative(d)!=='entered')return false;keep()}
+      if(!nativeActive(d)&&!app()){if(seen()==='no')return false;wanted=true;if(await toggleNative(d)!=='entered'){wanted=false;return false}keep()}
       sync();await screen.orientation.lock('landscape');return true;
     }catch{return false}
   }
@@ -134,9 +160,11 @@ export function installDisplay(onPause,toast,outside=()=>{}){
     root.style.setProperty('--height',Math.round(vv?.height||window.innerHeight)+'px');
     root.style.setProperty('--width',Math.round(vv?.width||window.innerWidth)+'px');
   };
+  // iPhone apps report the old size for a moment after opening or turning.
+  for(const e of ['pageshow','orientationchange'])addEventListener(e,()=>{for(const ms of [60,350,1000])setTimeout(resize,ms)});
   window.visualViewport?.addEventListener('resize',resize);
   window.addEventListener('resize',resize);
   resize();
-  return {toggle,sync,dialog,landscape,canTurn:()=>!inApp()&&seen()!=='no'&&!!screen.orientation?.lock&&(d.fullscreenEnabled||app())};
+  return {toggle,sync,installed,escaped:()=>performance.now()-escAt<400,dialog,landscape,canTurn:()=>!inApp()&&seen()!=='no'&&!!screen.orientation?.lock&&(d.fullscreenEnabled||app())};
 }
 

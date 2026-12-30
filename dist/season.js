@@ -2,10 +2,10 @@
 import {CARS,GRID} from './cars.js';
 export const CALENDAR=[3,9,13,17,25];
 export const POINTS=[25,18,15,12,10,8,6,4,2,1,0];
-export function newSeason(driver,laps,pits,skill,plan){
+export function newSeason(driver,laps,pits,skill){
  const car=GRID.includes(driver.car)?driver.car:GRID[0];
  const field=[car,...GRID.filter(n=>n!==car)];
- return {driver:{...driver,car},laps,pits,plan,skill,field,round:0,history:[],rows:field.map((car,id)=>({
+ return {driver:{...driver,car},laps,pits,skill,field,round:0,history:[],rows:field.map((car,id)=>({
    id,car,team:CARS[car].team,points:0,places:Array(GRID.length).fill(0)
  }))};
 }
@@ -23,7 +23,4 @@ export function recordResult(season,round,order){
  order.forEach((c,i)=>{const row=season.rows[c.id];row.points+=c.finish?POINTS[i]:0;row.places[i]++});
  season.round++;
  return true;
-}
-export function schedule(laps,plan){
- return Math.max(2,Math.min(laps-1,Math.floor(laps/2)+(plan||0)));
 }

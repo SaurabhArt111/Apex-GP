@@ -26,12 +26,9 @@ dialog.welcome::backdrop{background:#02080ad9}.welcome form{display:grid;gap:.75
 .welcome p{margin:0;color:#a9c2c6;font-size:.9em}.welcome form div{display:grid;grid-template-columns:1fr 2fr;gap:.6em}.welcome button{min-height:50px;border-radius:9px;font:800 17px Barlow,Arial;color:#fff}.welcome .later{background:#ffffff14}.welcome .go{background:var(--red)}.welcome button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media(max-height:480px){dialog.welcome{margin-top:4px;width:min(94vw,640px);padding:10px 20px}.welcome img,.welcome p{display:none}.welcome form{gap:.4em}.welcome button{min-height:42px}.welcome input{padding:.3em .6em}}
 /* Race display */
-.entry .ty{display:inline-grid;place-items:center;width:1.45em;height:1.45em;margin-right:.45em;border-radius:50%;border:2px solid #ff3b3b;font:800 .68em/1 Barlow,Arial;color:#fff;background:#0b0e14;vertical-align:.08em}.entry .ty.m{border-color:#ffd23d}
+.ty{display:inline-grid;place-items:center;flex:none;width:1.45em;height:1.45em;border-radius:50%;border:2px solid var(--ink);font:800 .86em/1 Barlow,Arial;color:#fff;background:#0b0e14}.entry .ty{margin-right:.45em;font-size:.68em;vertical-align:.08em}
 .tag.ai{font-size:.78em;padding:.1em .45em;border-bottom-width:2px;background:#0a0e16a8;letter-spacing:.04em}
 .viewer:has([data-key=cockpit].chosen) .vtip{display:none}
-.pittime{position:absolute;left:50%;bottom:11%;transform:translateX(-50%);min-width:9em;padding:.4em 1.3em .55em;background:#041419e0;color:#fff;border:1px solid #ffffff30;border-radius:.55em;text-align:center;z-index:4}.pittime[hidden]{display:none}
-.pittime small{color:#ff974d;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.pittime strong{display:block;font:italic 800 1.9em/1.1 Exo,sans-serif}.split .pittime{bottom:16%}
-@media(max-aspect-ratio:1/1){.pittime{bottom:42%}}
 /* Back button: same place on every page */
 #goback{display:inline-flex;align-items:center;gap:.5em;flex:none;margin-right:1.3em;min-height:44px;padding:0 1.15em 0 .85em;border:1px solid #ffffff3d;border-radius:.45em;background:#12272de0;color:#fff;font:700 16px Barlow,Arial}#goback[hidden]{display:none}
 #goback svg{width:18px;height:18px;flex:none}#goback:hover{border-color:#fb9457;background:#1b3a42}#goback:active{background:var(--red)}#goback:focus-visible{outline:2px solid #fff;outline-offset:2px}

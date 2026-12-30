@@ -22,9 +22,9 @@ const a=client({t:'create',name:'Asha',color:0,num:7,opts:{track:0,laps:1,ai:3,s
 await until(()=>a.last('room'),'create');
 const b=client({t:'quick',name:'Zed',color:1,num:21});
 await until(()=>b.last('room')?.players.length===2,'quick match finds the public room');
-a.send({t:'options',guide:2,laps:7,pits:1,plan:1});
-await until(()=>b.last('room')?.opts?.guide===2&&b.last('room').opts.pits===1&&b.last('room').opts.plan===1&&b.last('room').opts.laps===7,'AMG and pit strategy reach other driver');
-a.send({t:'options',guide:1,laps:1,pits:0,plan:0});
+a.send({t:'options',guide:2,laps:7,pits:1,level:.9,skill:4});
+await until(()=>b.last('room')?.opts?.guide===2&&b.last('room').opts.pits===1&&b.last('room').opts.level===.9&&b.last('room').opts.laps===7,'AMG and pit strategy reach other driver');
+a.send({t:'options',guide:1,laps:1,pits:0});
 await until(()=>b.last('room')?.opts?.guide===1&&b.last('room').opts.laps===1&&b.last('room').opts.pits===0,'reset before sprint');
 console.log('Room host shared safety car and pit settings successfully');
 const stray=client({t:'join',code:'ZZZZ'});await until(()=>stray.last('error'),'bad code');stray.ws.close();

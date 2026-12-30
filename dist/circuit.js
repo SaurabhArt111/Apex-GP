@@ -1,7 +1,7 @@
 // Builds each circuit from numbers: terrain, road, kerbs, barriers, stands, buildings, trees and grass.
 import * as T from './lib/three.js';
 import {circuitBoard} from './gantry.js';
-import {clamp,mix,corners,PIT,boxAt,pitWall} from './simulation.js';
+import {clamp,mix,corners,PIT} from './simulation.js';
 import {roadMaterial,groundMaterial,leafMaterial,waterMaterial,patch} from './fx.js';
 
 const PI=Math.PI,TAU=PI*2;
@@ -236,7 +236,7 @@ export function buildCircuit(track,light=false){
  const crowd=new Batch(std({map:crowdTexture(),alphaTest:.4,roughness:.9}),{});
  const tarmac=new Batch(rough),lines=new Batch(std({roughness:.6,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
  // Distance from the line, and whether this bit of the right-hand side belongs to the pit lane.
- const fromLine=i=>{const s=(((i%N)+N)%N)*ds;return s>L/2?s-L:s},inPit=(i,q)=>{const z=fromLine(i);return q>0&&z>=PIT.from&&z<3};
+ const fromLine=i=>{const s=(((i%N)+N)%N)*ds;return s>L/2?s-L:s},P=track.pit,inPit=(i,q)=>{const z=fromLine(i);return q>0&&z>=P.from-1&&z<P.out+14};
  const everything=[tarmac,lines,solid,flat,verge,glass,lamp,fence,crowd,...ads];
  const p=(s,d,h=0)=>{const v=sample(s,d);v.y+=h;return v};
  const span=(b,s0,s1,d,e,h,k,col,us=1,vs=1,v0=0)=>b.quad(p(s0,d,h),p(s0,e,k),p(s1,e,k),p(s1,d,h),col,0,v0,us,vs+v0);
@@ -257,12 +257,26 @@ export function buildCircuit(track,light=false){
    verge.quad(p(a,q*9.4,-.02),p(a,q*15,-.03),p(b,q*15,-.03),p(b,q*9.4,-.02));strip(15,20,-.03,-.1);strip(20,28,-.1,-2.1);
    // Barrier: concrete with sponsor boards, a rail on top, then the catch fence
    if(inPit(i,q)){
-    // Pit lane: open tarmac up to the garages, with an angled wall at both ends
-    const z=fromLine(i),w0=pitWall(z)-14.98,w1=pitWall(z+ds)-14.98,e0=15+w0,e1=15+w1;
-    tarmac.quad(p(a,9.4,-.012),p(a,e0+.05,-.012),p(b,e1+.05,-.012),p(b,9.4,-.012),'#4b4e53');
-    lines.quad(p(a,9.62,-.006),p(a,9.8,-.006),p(b,9.8,-.006),p(b,9.62,-.006),'#e9e9e4');
-    if(z>PIT.from+20&&z<-20&&i%2)lines.quad(p(a,13.02,-.006),p(a,13.12,-.006),p(b,13.12,-.006),p(b,13.02,-.006),'#d8b23a');
-    if(w0<2.95||w1<2.95){solid.quad(p(a,14.98+w0,-.1),p(b,14.98+w1,-.1),p(b,14.98+w1,1.05),p(a,14.98+w0,1.05),i%2?'#b3141c':'#dcdcd6');solid.quad(p(a,14.98+w0,1.05),p(b,14.98+w1,1.05),p(b,15.5+w1,1.05),p(a,15.5+w0,1.05),'#b9bcbe')}
+    // The pit complex: entry road, pit wall, fast lane, boxes, exit road
+    const z=fromLine(i),y=z+ds,o0=P.outer(z),o1=P.outer(y),ramp=(m,n,x)=>{const t=clamp((x-m)/(n-m),0,1);return t*t*(3-2*t)};
+    const boxes=z>P.first-8&&y<P.last+8,line=(d0,d1,w=.18,col='#ecece6')=>lines.quad(p(a,d0,-.006),p(a,d0+w,-.006),p(b,d1+w,-.006),p(b,d1,-.006),col);
+    const lip=(x,o)=>10+(o+.05-10)*ramp(P.from-1,P.from+44,x);tarmac.quad(p(a,9.4,-.012),p(a,boxes?14.6:lip(z,o0),-.012),p(b,boxes?14.6:lip(y,o1),-.012),p(b,9.4,-.012),'#46494e');
+    if(boxes)tarmac.quad(p(a,14.6,-.012),p(a,21.1,-.012),p(b,21.1,-.012),p(b,14.6,-.012),'#6a6d70');
+    // Edge lines of the lane, joined to the edge of the track at both ends
+    const inner=x=>x<P.wallFrom?9.7+1.55*ramp(P.from+26,P.wallFrom-4,x):x>P.wallTo?9.7+1.55*(1-ramp(P.wallTo+4,P.out-8,x)):11.25,side=x=>x<P.wallFrom?Math.min(14.45,P.outer(x)-.5):x>P.wallTo?Math.min(14.45,P.outer(x)-.5):14.45;
+    if(z>P.from+22&&z<P.out-6)line(inner(z),inner(y));
+    if(z>P.from+6&&z<P.out)line(side(z),side(y),.14,boxes?'#e8b92e':'#ecece6');
+    // Hatching in front of the wall, so nobody mistakes it for road
+    if(z>P.wallFrom-34&&z<P.wallFrom-3&&i%2===0){const e=inner(z)-.2;if(e>9.9)lines.quad(p(a,9.75,-.006),p(a+.7,9.75,-.006),p(b+.7,e,-.006),p(b,e,-.006),'#ecece6')}
+    // Wall between track and pit lane
+    if(z>=P.wallFrom&&y<=P.wallTo+ds){
+     const k=Math.floor(i/5);wall(ads[((k%6)+6)%6],a,b,10.4,0,.98,'#fff',-.2,-i*.2);span(solid,a,b,10.4,10.9,.98,.98,'#d7d9da');wall(solid,a,b,10.9,-.05,.98,i%2?'#b3141c':'#e3e3de');
+     if(fromLine(i-1)<P.wallFrom){board(solid,a,10.4,10.9,-.05,.98,'#e3e3de');const f=sample(a),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx};for(let h=0;h<3;h++)solid.box(p(a-.9,10.65,.18+h*.33),ax,0,az,1.5,.3,.95,h%2?'#16181c':'#f3b51c')}
+     if(y>P.wallTo)board(solid,b,10.4,10.9,-.05,.98,'#e3e3de');
+    }
+    // Outer wall wherever there is no garage behind it
+    if(y<=P.first-PIT.gap*1.5+ds||z>=P.last+PIT.gap*1.5-ds){solid.quad(p(a,o0,-.1),p(b,o1,-.1),p(b,o1,1.05),p(a,o0,1.05),i%2?'#b3141c':'#dcdcd6');solid.quad(p(a,o0,1.05),p(b,o1,1.05),p(b,o1+.5,1.05),p(a,o0+.5,1.05),'#b9bcbe');solid.quad(p(b,o1+.5,-1),p(a,o0+.5,-1),p(a,o0+.5,1.05),p(b,o1+.5,1.05),'#8d9093');
+     fence.quad(p(a,o0+.26,1.05),p(b,o1+.26,1.05),p(b,o1+.26,3.6),p(a,o0+.26,3.6),'#fff',i,0,i+1,1)}
     continue;
    }
    const ad=Math.floor((i+(q<0?0:23))/46),has=(i+(q<0?0:23))%46<34;
@@ -286,8 +300,9 @@ export function buildCircuit(track,light=false){
   board(sp,s,-15,15,4.96,8.71,'#fff');sp.finish(root);
   board(solid,s+1.3,-15,15,5.58,8.72,'#20242d');span(solid,s,s+1.3,-15,15,5.56,5.56,'#15181e');span(solid,s,s+1.3,-15,15,8.7,8.7,'#59606c');
   const f=sample(s),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx};
-  for(const q of [-1,1])for(const [u,v] of [[0,14.1],[1.2,14.1],[0,14.8],[1.2,14.8]]){const o=p(s+u,q*v,0);solid.box(o,ax,0,az,.12,5.7,.12,'#aab0b7');}
-  for(const q of [-1,1])for(let j=0;j<6;j++){board(solid,s,q*14.1,q*14.8,j*.95+.3,j*.95+.38,'#aab0b7')}
+  const onWall=start&&s>P.wallFrom+2&&s<P.wallTo-3;
+  for(const q of [-1,1])for(const [u,v] of q>0&&onWall?[[0,10.52],[1.2,10.52],[0,10.78],[1.2,10.78]]:[[0,14.1],[1.2,14.1],[0,14.8],[1.2,14.8]]){const o=p(s+u,q*v,0);solid.box(o,ax,0,az,.12,5.7,.12,'#aab0b7');}
+  for(const q of onWall?[-1]:[-1,1])for(let j=0;j<6;j++){board(solid,s,q*14.1,q*14.8,j*.95+.3,j*.95+.38,'#aab0b7')}
  }
  // --- Grandstands: real steps, rows of people, roof on steel
  const stands=[[-45,-1,97],[Math.round(N*.27),1,38],[Math.round(N*.58),-1,49],[Math.round(N*.8),1,34]];
@@ -303,25 +318,39 @@ export function buildCircuit(track,light=false){
   if(((i%6)+6)%6===0){const f=sample(a),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx};solid.box(p(a,q*27.6,0),ax,0,az,.3,14,.3,'#d2d5d8');for(let k=0;k<10;k++)solid.box(p(a,q*(17.4+k*1.1),12.35+k*.11),ax,0,az,.1,.22,1.1,'#d2d5d8')}
   if(i===ix||i===ix+count-1||!room(a-ds,q)||!room(b,q)){const s=i===ix||!room(a-ds,q)?a:b;solid.quad(p(s,q*18,-2),p(s,q*28.4,-2),p(s,q*28.4,9.9),p(s,q*18,2.4),'#5b6069')}
  }
- // --- Pit building
- for(let i=-46;i<56;i++){
-  const a=i*ds,b=a+ds,k=((i%4)+4)%4;if(!room(a,1))continue;for(const o of everything)o.at=Math.floor((i+N)%N/CH);
-  wall(solid,a,b,18,-2,.2,'#c4c5c4');wall(solid,a,b,18,3.4,4.3,'#e2e2de');wall(ads[4],a,b,17.95,3.45,4.25,'#fff',-.5,-i*.5);
-  if(k===3)wall(solid,a,b,18,.2,3.4,'#e2e2de');else{wall(solid,a,b,20.6,.2,3.4,'#23262d');span(solid,a,b,18,20.6,.2,.2,'#6a6e74');span(lamp,a+.5,b-.5,19.4,19.7,3.38,3.38,'#fff')}
-  if(k===0||k===3)solid.quad(p(a,18,.2),p(a,20.6,.2),p(a,20.6,3.4),p(a,18,3.4),'#c8c9c7');
-  wall(glass,a,b,18.6,4.3,7.1,K.glass);wall(solid,a,a+.14,18.5,4.3,7.1,'#dcdcd8');span(solid,a,b,18,18.6,4.3,4.3,'#a9abab');
-  wall(solid,a,b,17.6,7.1,7.9,'#ecece8');span(solid,a,b,17.6,27,7.9,7.9,'#8f9294');span(solid,a,b,17.6,18.6,7.1,7.1,'#c4c5c4');wall(solid,a,b,27,-3,7.9,'#b7b8b6');
+ // --- Garages: one bay per box, offices above, cabinets and tyre sets inside
+ const stacks=[];
+ for(let n=-1;n<=PIT.slots;n++)for(let k=0;k<3;k++){
+  const g=PIT.gap,mid=P.first+n*g,a=mid-g/2+k*g/3,b=a+g/3,end=n<0||n===PIT.slots;if(!room(a,1))continue;for(const o of everything)o.at=Math.floor(((a/ds+N)%N)/CH);
+  wall(solid,a,b,21,-2,.04,'#c4c5c4');wall(solid,a,b,21,3.5,4.4,'#e2e2de');wall(ads[4],a,b,20.95,3.55,4.35,'#fff',-.33,-(n*3+k)*.33);
+  if(end)wall(solid,a,b,21,.04,3.5,'#e2e2de');
+  else{
+   wall(solid,a,b,25,.04,3.5,'#2c3038');span(solid,a,b,21,25,.04,.04,'#8b8f94');span(solid,a,b,21,25,3.5,3.5,'#c9ccce');span(lamp,a+.5,b-.5,22.2,22.45,3.46,3.46,'#fff');span(lamp,a+.5,b-.5,24,24.25,3.46,3.46,'#fff');
+   const f=sample(a),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx};solid.box(p((a+b)/2,24.5,.04),ax,0,az,2.2,1.05,.8,['#a8202a','#20262f','#d7dadd'][(n+k)%3]);wall(lamp,(a+b)/2-.7,(a+b)/2+.7,24.96,1.6,2.35,'#4a7f96');
+   if(k===0){wall(solid,a,a+.22,21,.04,3.5,'#f2f2ee');solid.quad(p(a,21,.04),p(a,25,.04),p(a,25,3.5),p(a,21,3.5),'#d5d7d6');for(const [u,v] of [[1.1,22.2],[1.1,23]])for(let h=0;h<4;h++)stacks.push([a+u,v,h*.27+.04])}
+  }
+  wall(glass,a,b,21.6,4.4,7.2,K.glass);wall(solid,a,a+.14,21.5,4.4,7.2,'#dcdcd8');span(solid,a,b,21,21.6,4.4,4.4,'#a9abab');
+  wall(solid,a,b,20.5,7.2,8,'#ecece8');span(solid,a,b,20.5,30,8,8,'#8f9294');span(solid,a,b,20.5,21.6,7.2,7.2,'#c4c5c4');wall(solid,a,b,30,-3,8,'#b7b8b6');
  }
- // Pit boxes: painted bays, numbers of the lane, and an arm with air lines and lights over each car
+ // Boxes: painted bay, an arm with air lines and lights over the car, and a stand for the engineers on the pit wall
  for(let id=0;id<PIT.slots;id++){
-  const s=boxAt(id);for(const o of everything)o.at=Math.floor(((s/ds+N)%N)/CH);
+  const s=P.box(id),c=PIT.box;for(const o of everything)o.at=Math.floor(((s/ds+N)%N)/CH);
   const bar=(s0,s1,d0,d1,col='#eeeeea')=>lines.quad(p(s0,d0,-.004),p(s0,d1,-.004),p(s1,d1,-.004),p(s1,d0,-.004),col);
-  bar(s-3.05,s-2.93,13.2,16);bar(s+2.93,s+3.05,13.2,16);bar(s-3.05,s-1.9,13.2,13.32);bar(s+1.9,s+3.05,13.2,13.32);bar(s-3.05,s-1.9,15.88,16);bar(s+1.9,s+3.05,15.88,16);
+  for(const u of [-3.1,3.1])bar(s+u-.07,s+u+.07,c-1.55,c+1.55);for(const v of [-1.55,1.55])for(const [u,w] of [[-3.1,-1.9],[1.9,3.1]])bar(s+u,s+w,c+v-.07,c+v+.07);
+  bar(s+1.55,s+1.67,c-1.25,c-.55,'#f3b51c');bar(s+1.55,s+1.67,c+.55,c+1.25,'#f3b51c');
   if(!room(s,1))continue;
   const f=sample(s),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx};
-  for(const u of [-1.55,1.75]){solid.box(p(s+u,15.4,3.02),ax,0,az,.16,.14,5.4,'#dfe2e5');solid.box(p(s+u,13.6,2.86),ax,0,az,.24,.16,.9,'#2b2f36');lamp.quad(p(s+u-.08,13.25,2.855),p(s+u+.08,13.25,2.855),p(s+u+.08,13.95,2.855),p(s+u-.08,13.95,2.855),'#fff')}
+  for(const u of [-1.55,1.75]){solid.box(p(s+u,18.1,3.02),ax,0,az,.16,.14,5.8,'#dfe2e5');solid.box(p(s+u,15.75,2.86),ax,0,az,.24,.16,.9,'#2b2f36');lamp.quad(p(s+u-.08,15.4,2.855),p(s+u+.08,15.4,2.855),p(s+u+.08,16.1,2.855),p(s+u-.08,16.1,2.855),'#fff')}
+  if(id%2===0){
+   solid.box(p(s,11.18,0),ax,0,az,2.7,.95,.5,'#23272e');solid.box(p(s,11.05,2.3),ax,0,az,3,.1,.95,'#eceeef');for(const u of [-1.35,1.35])solid.box(p(s+u,10.95,.9),ax,0,az,.07,1.42,.07,'#aab0b7');
+   for(const u of [-.9,0,.9])wall(lamp,s+u-.34,s+u+.34,11,1.25,1.72,'#3f8aa6');
+  }
  }
- for(const s of [-46*ds,56*ds]){if(!room(s,1))continue;solid.at=Math.floor((s/ds+N)%N/CH);solid.quad(p(s,18,-2),p(s,27,-2),p(s,27,7.9),p(s,18,7.9),'#c4c5c4')}
+ for(const s of [P.first-PIT.gap*1.5,P.last+PIT.gap*1.5]){if(!room(s,1))continue;solid.at=Math.floor((s/ds+N)%N/CH);solid.quad(p(s,21,-2),p(s,30,-2),p(s,30,8),p(s,21,8),'#c4c5c4')}
+ // The 80 signs where the speed limit starts and ends
+ {const mk=new Batch(std({roughness:.5,map:texture(128,128,(c,w,h)=>{c.clearRect(0,0,w,h);c.fillStyle='#fff';c.beginPath();c.arc(64,64,60,0,TAU);c.fill();c.strokeStyle='#d2141f';c.lineWidth=13;c.beginPath();c.arc(64,64,52,0,TAU);c.stroke();c.fillStyle='#111';c.font='900 58px Barlow,Arial';c.textAlign='center';c.textBaseline='middle';c.fillText('80',64,68)},false),alphaTest:.4}),{cast:true});
+  const s=P.wallFrom+1,f=sample(s);mk.at=solid.at=Math.floor((s/ds+N)%N/CH);for(const d of [11.6,P.outer(s)-1.3]){solid.box(p(s+.06,d+.45,0),{x:f.tx,z:f.tz},0,{x:-f.tz,z:f.tx},.07,1.9,.07,'#aab0b7');board(mk,s,d,d+.9,1.6,2.5,'#fff')}mk.finish(root);
+  for(const z of [P.wallFrom+2,P.wallTo-1]){lines.at=Math.floor((z/ds+N)%N/CH);for(let d=11.4;d<Math.min(20,P.outer(z)-.6);d+=1)lines.quad(p(z,d,-.004),p(z,d+.55,-.004),p(z+.4,d+.55,-.004),p(z+.4,d,-.004),'#f4f4f0')}}
  // --- Feather flags on the way to the first corner, and by the stands
  for(const [from,to,q] of [[58,92,1],[Math.round(N*.27)-10,Math.round(N*.27)-2,1],[Math.round(N*.58)-10,Math.round(N*.58)-2,-1]])for(let i=from;i<to;i+=4){
   const s=i*ds;if(!room(s,q))continue;for(const o of everything)o.at=Math.floor(((i%N)+N)%N/CH);const f=sample(s),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx},c=['#f26a16','#0f7f8c','#f2efe6'][(i>>2)%3];
@@ -354,11 +383,12 @@ export function buildCircuit(track,light=false){
  }
  {
   const g=new T.LatheGeometry([[.16,.02],[.3,0],[.34,.05],[.34,.22],[.3,.27],[.16,.25],[.16,.02]].map(v=>new T.Vector2(...v)),10);
+  for(const [s,d,h] of stacks){const v=sample(s,d);tyres.push({x:v.x,y:v.y+h,z:v.z,s:1,c:'#17181b'})}
   scatter(detail,g,std({roughness:.85}),tyres,70,{reach:170,small:true});
  }
  for(const b of everything)b.finish(root);
  // --- Trees
- const taken=(x,z)=>stands.some(([ix,q,n])=>{for(let i=ix-6;i<ix+n+6;i+=5){const v=sample(i*ds,q*24);if((v.x-x)**2+(v.z-z)**2<170)return true}return false})||[...Array(12)].some((_,i)=>{const v=sample((-46+i*9)*ds,23);return (v.x-x)**2+(v.z-z)**2<230});
+ const taken=(x,z)=>stands.some(([ix,q,n])=>{for(let i=ix-6;i<ix+n+6;i+=5){const v=sample(i*ds,q*24);if((v.x-x)**2+(v.z-z)**2<170)return true}return false})||[...Array(Math.ceil((P.out-P.from+20)/9))].some((_,i)=>{const v=sample(P.from-4+i*9,24);return (v.x-x)**2+(v.z-z)**2<230});
  const kinds=K.plants,forms=[],places=[];
  kinds.forEach((k,j)=>{forms.push(grow(k,1301+j*97+id));places.push([])});
  seed=9000+id;const spots=[];

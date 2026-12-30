@@ -1,6 +1,6 @@
 // A bounded circular buffer, sampled from simulation time, independently of display fps.
 import {clamp,mix,mod,colours} from './simulation.js';
-const fields=['s','d','v','yaw','steer','gas','brake','energy','slip','flash','gear','boost','jump','rank','soft','scrape','hold','inpit','fresh'];
+const fields=['s','d','v','yaw','steer','gas','brake','energy','slip','flash','gear','boost','jump','rank','soft','scrape','hold','inpit','fresh','need','comp','tyre','call'];
 const freq=20, capacity=90*freq+1;
 export class ReplayTape{
  constructor(race){
@@ -34,7 +34,7 @@ export class ReplayTape{
    const step=this.buffer[from+12]!==this.buffer[to+12];
    for(let j=0;j<fields.length;j++){
     const x=this.buffer[from++],y=this.buffer[to++];
-    c[fields[j]]=j>=10&&fields[j]!=='hold'||step?x:mix(x,y,weight);
+    c[fields[j]]=j>=10&&fields[j]!=='hold'&&fields[j]!=='tyre'||step?x:mix(x,y,weight);
    }
    c.cam=camera;
   }

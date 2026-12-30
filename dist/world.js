@@ -2,7 +2,7 @@
 import * as T from './lib/three.js';
 import {formula} from './formula.js';
 import {realCar,hasModel,modelsReady,safetyReady,safetyCar} from './carmodel.js';
-import {clamp,mix,mod,puddles,rpm,PIT,boxAt} from './simulation.js';
+import {clamp,mix,mod,puddles,rpm,PIT} from './simulation.js';
 import {buildCircuit} from './circuit.js';
 import {OLD,carPart,U,on,LEVELS,SPLITS,makeTextures} from './fx.js';
 import {Sky,skyReady} from './sky.js';
@@ -279,12 +279,18 @@ export class Renderer{
   const {race,camera:cam}=this,Tk=race.track,q=race.view(c),v=c.v,mode=c.back?3:c.cam,chase=mode===0,wide=w/h;
   const motion=still?0:[0,.57,1][race.cfg.motion??1];
   const cut=V.fresh||V.mode!==mode||V.s===undefined||Math.abs(q.s-V.s)>v*dt*2+3;if(cut)V.fresh=true;V.mode=mode;V.s=q.s;
-  // The tyre change is shown from above, like a broadcast. Cockpit drivers stay in the car.
-  const inBox=c.inpit&&c.boxLap?q.s-(c.boxLap*Tk.L+boxAt(c.id)):99,above=mode!==1&&!c.back&&inBox>-.35&&inBox<3.2&&(c.hold>0||c.fresh);
+  // The tyre change has its own camera on the pit wall: it starts low beside the crew and rises slowly. Cockpit drivers stay in the car.
+  const bz=c.inpit?Math.round((q.s-Tk.pit.box(c.id))/Tk.L)*Tk.L+Tk.pit.box(c.id):0,inBox=c.inpit?q.s-bz:99,film=race.cfg.pitcam??0,above=film<2&&mode!==1&&!c.back&&inBox>-.6&&inBox<3.4&&(c.hold>0||c.fresh||inBox>-.6);
   if(above!==!!V.above){V.above=above;V.fresh=true;V.s=undefined}
   if(above){
-   const p=Tk.sample(q.s,q.d),b=Tk.sample(c.boxLap*Tk.L+boxAt(c.id),PIT.box),x=-b.tz,z=b.tx,high=(8.6-.45*Math.min(1,(c.hold||0)/2.4)*motion)*Math.max(1,1.55/wide);
-   cam.position.set(b.x-x*.55,b.y+high,b.z-z*.55);cam.up.set(x,0,z);cam.fov=46;cam.aspect=wide;cam.near=.35;cam.updateProjectionMatrix();cam.lookAt(b.x-x*.1,b.y,b.z-z*.1);cam.up.set(0,1,0);cam.updateMatrixWorld();V.s=q.s;V.mode=mode;
+   const p=Tk.sample(q.s,q.d),b=Tk.sample(bz,PIT.box),rx=-b.tz,rz=b.tx,u=clamp((c.hold||0)/(c.need||2.4),0,1)*motion,k=u*u*(3-2*u),far=Math.max(1,1.5/wide);
+   if(film===1){
+    cam.position.set(b.x-rx*.55,b.y+(8.6-.45*u)*Math.max(1,1.55/wide),b.z-rz*.55);cam.up.set(rx,0,rz);cam.fov=46;cam.aspect=wide;cam.near=.35;cam.updateProjectionMatrix();cam.lookAt(b.x-rx*.1,b.y,b.z-rz*.1);cam.up.set(0,1,0);
+   }else{
+    const along=mix(5.6,3.2,k)*far,side=-mix(4.5,5.1,k)*far,high=mix(2.3,4.3,k)*far;
+    cam.position.set(b.x+b.tx*along+rx*side,b.y+high,b.z+b.tz*along+rz*side);cam.fov=48;cam.aspect=wide;cam.near=.2;cam.updateProjectionMatrix();cam.lookAt(b.x+b.tx*.35,b.y+.45,b.z+b.tz*.35);
+   }
+   cam.updateMatrixWorld();V.s=q.s;V.mode=mode;
    return {q,p,mode:0,chase:false};
   }
   if(race.replay&&(mode===3||mode===4)){
@@ -353,7 +359,7 @@ export class Renderer{
    this.place(m,q.s,q.d,q.yaw,m.lean,m.dive);m.updateWheels(c.steer,q.s);
    m.stop.material.color.set(c.brake>.1?0xff2a18:c.boost?(U.uTime.value*9%1<.5?0xff2a18:0x2a0508):0x5a0a10).multiplyScalar(c.brake>.1||c.boost?5:1);
   });
-  this.crew?.update((o,...a)=>this.place(o,...a));race.cars.forEach((c,i)=>cars[i].ring?.(!!c.fresh));
+  this.crew?.update((o,...a)=>this.place(o,...a));race.cars.forEach((c,i)=>cars[i].ring?.(c.pits?c.comp:0));
   // The safety car pulls away in front of the grid while the lights count down.
   if(this.guide){const e=Math.max(0,3.4-Math.max(0,race.count))+(race.count>0?0:race.t),s=12+2.9*e*e,G=this.guide;G.visible=e<7&&!race.replay;if(G.visible){this.place(G,s,Tk.sample(s).line*.5,0);const f=U.uTime.value*3%1<.5;G.lights.forEach((l,i)=>l.material.color.set(f===!i?0xff9a10:0x3a1c00).multiplyScalar(f===!i?4:1))}}
   if(this.ghost){const p=race.ghostFrame();this.ghost.show=!!p&&Math.abs(race.delta(p[0]-race.humans[0].s))>3;if(p)this.place(this.ghost,...p)}
