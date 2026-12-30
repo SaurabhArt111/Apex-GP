@@ -2,10 +2,11 @@
 import * as T from './lib/three.js';
 import {formula} from './formula.js';
 import {realCar,hasModel,modelsReady,safetyReady,safetyCar} from './carmodel.js';
-import {clamp,mix,mod,puddles,rpm} from './simulation.js';
+import {clamp,mix,mod,puddles,rpm,PIT,boxAt} from './simulation.js';
 import {buildCircuit} from './circuit.js';
 import {OLD,carPart,U,on,LEVELS,SPLITS,makeTextures} from './fx.js';
 import {Sky,skyReady} from './sky.js';
+import {Crew} from './crew.js';
 import {Particles,Ripples,Flame} from './particles.js';
 import {Post} from './post.js';
 
@@ -83,7 +84,7 @@ export class Renderer{
   if(this.scene)dispose(this.scene);
   this.cars?.forEach(c=>c.spare.forEach(m=>m.dispose()));this.sky?.dispose();this.particles?.dispose();this.ripples?.dispose();this.studio?.dispose();
   this.sky=this.particles=this.ripples=this.studio=null;
-  this.scene=new T.Scene();this.cars=null;this.ghost=null;this.line=null;this.car=null;this.race=null;this.views=[];this.frame=0;
+  this.scene=new T.Scene();this.twin=null;this.cars=null;this.ghost=null;this.line=null;this.car=null;this.race=null;this.views=[];this.frame=0;
   this.r.setRenderTarget(null);this.r.setScissorTest(false);this.r.toneMapping=T.NoToneMapping;this.width=0;this.height=0;this.r.setPixelRatio(1);
   makeTextures();
   if(!this.cubes)this.cubes=[0,1].map(()=>new T.WebGLCubeRenderTarget(128,{type:this.hdr?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}));
@@ -95,7 +96,7 @@ export class Renderer{
   if(w===this.width&&h===this.height)return;this.width=w;this.height=h;this.r.setSize(w,h,false);
  }
  // ---- Garage: a small light studio that the paint can mirror
- garage(el,c){
+ garage(el,c,full=false){
   this.clean();this.el=el;el.append(this.r.domElement);this.r.domElement.style.cssText='width:100%;height:100%;display:block';
   const room=new T.Scene(),panel=(w,h,x,y,z,k,col='#fff')=>{const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color:new T.Color(col).multiplyScalar(k),side:T.DoubleSide}));m.position.set(x,y,z);m.lookAt(0,.4,0);room.add(m)};
   const shell=new T.Mesh(new T.SphereGeometry(30,24,16),new T.MeshBasicMaterial({color:'#3a4250',side:T.BackSide}));room.add(shell);
@@ -107,7 +108,41 @@ export class Renderer{
   const key=new T.DirectionalLight('#fff6ec',2.6);key.position.set(4,8,5);this.scene.add(key,new T.HemisphereLight('#dfeaff','#4a4038',.9));
   this.car=vehicle(c);this.scene.add(this.car);
   const disc=new T.Mesh(new T.CircleGeometry(4.4,64),new T.MeshStandardMaterial({color:'#0d0f14',roughness:.38,metalness:.3,transparent:true}));disc.rotation.x=-PI/2;disc.material.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vD;').replace('#include <begin_vertex>','#include <begin_vertex>\nvD=position.xy;');s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vD;').replace('#include <dithering_fragment>','float a=1.-smoothstep(2.,4.3,length(vD));gl_FragColor.a=a*.85;')};this.scene.add(disc);
-  this.camera.fov=30;this.camera.near=.3;this.r.shadowMap.enabled=false;
+  this.camera.fov=30;this.camera.near=.3;this.r.shadowMap.enabled=false;this.view=null;
+  if(full){
+   // Full view: a wide polished floor with the car mirrored in it
+   this.scene.remove(disc);disc.geometry.dispose();disc.material.dispose();
+   const twin=vehicle(c);twin.scale.y=-1;twin.position.y=-.004;twin.updateWheels(.14,0);this.scene.add(twin);this.twin=twin;twin.cockpit(false);
+   const floor=new T.Mesh(new T.CircleGeometry(26,72),new T.MeshBasicMaterial({color:'#0a1417',transparent:true}));floor.rotation.x=-PI/2;floor.renderOrder=0;
+   floor.material.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vD;').replace('#include <begin_vertex>','#include <begin_vertex>\nvD=position.xy;');s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vD;').replace('#include <dithering_fragment>','float r=length(vD);gl_FragColor.rgb+=vec3(.075,.1,.108)*exp(-r*r*.028);gl_FragColor.a=mix(.83,1.,smoothstep(2.6,5.,r));')};this.scene.add(floor);
+   const back=new T.DirectionalLight('#dbe8ff',1.7),front=new T.DirectionalLight('#fff1e2',1.5);back.position.set(-5,4,8);front.position.set(3,3,-8);this.scene.add(back,front);
+  }
+ }
+ // ---- Full 3D view: a camera on a sphere around the car, which always glides to where it should be
+ aim(name,now=false){
+  const m=this.car;if(!m)return;const box=m.size||[-1,0,-2.8,1,1,2.6],w=m.wheels[0]?.pivot.position||{x:.8,y:.33,z:-1.7},mid=(box[2]+box[5])/2;
+  const V={car:[.62,.2,6.5,0,.42,mid],front:[0,.13,6.6,0,.4,mid],side:[PI/2,.07,7.2,0,.42,mid],rear:[PI,.17,6.4,0,.45,mid],top:[PI/2,1.45,8.6,0,.2,mid],wheel:[.95,.12,2.3,Math.abs(w.x),w.y,w.z],cockpit:[0,0,0,0,0,0]}[name]||[.6,.2,7.4,0,.4,0];
+  const g={yaw:V[0],pitch:V[1],dist:V[2],x:V[3],y:V[4],z:V[5],inside:name==='cockpit'};
+  if(this.view){g.yaw+=Math.round((this.view.goal.yaw-g.yaw)/(2*PI))*2*PI}
+  const was=this.view?.goal.inside;this.view={goal:g,at:now||!this.view||was!==g.inside?{...g}:this.view.at};
+  m.cockpit(g.inside,{v:0,gear:1,energy:100,rank:1,lap:0,lapStart:0,rev:.2},{t:0,count:1});
+ }
+ turn(dx,dy){const g=this.view?.goal;if(!g)return;g.yaw+=g.inside?-dx*.6:dx;g.pitch=g.inside?clamp(g.pitch+dy*.6,-.9,.6):clamp(g.pitch+dy,.015,1.5);if(g.inside)g.yaw=clamp(g.yaw,-2.2,2.2)}
+ zoom(k){const g=this.view?.goal;if(!g)return;if(g.inside){g.fov=clamp((g.fov||66)*k,34,84);return}g.dist=clamp(g.dist*k,1.5,13)}
+ show360(dt){
+  const {el,camera:cam,r,view:V}=this;if(this.lost||!this.car||!V)return;
+  this.size(el.clientWidth||2,el.clientHeight||2,2);const g=V.goal,a=V.at,k=still?1:1-Math.exp(-dt*7);for(const q of ['yaw','pitch','dist','x','y','z'])a[q]=mix(a[q],g[q],k);
+  cam.aspect=this.width/this.height;cam.near=.05;
+  if(g.inside){
+   const e=this.car.eye||{y:.9,z:-.1};cam.fov=a.fov=mix(a.fov||66,g.fov||66,k);cam.updateProjectionMatrix();
+   cam.position.set(0,e.y+.02,e.z+.05);cam.lookAt(Math.sin(a.yaw),e.y-.16-Math.sin(a.pitch),e.z-Math.cos(a.yaw)*1.0);
+  }else{
+   cam.fov=32;cam.updateProjectionMatrix();const far=a.dist*Math.max(1,1.62/cam.aspect),c=Math.cos(a.pitch);
+   cam.position.set(a.x+Math.sin(a.yaw)*c*far,Math.max(.09,a.y+Math.sin(a.pitch)*far),a.z-Math.cos(a.yaw)*c*far);cam.lookAt(a.x,a.y,a.z);
+  }
+  if(this.twin)this.twin.visible=!g.inside;
+  this.car.rotation.y=0;this.car.updateWheels(g.inside?0:.14,0);
+  r.setRenderTarget(null);r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.25;r.setViewport(0,0,this.width,this.height);r.setClearColor(0x061215,1);r.render(this.scene,cam);r.toneMapping=T.NoToneMapping;
  }
  spin(angle){
   const {el,camera:cam,r}=this;if(this.lost||!this.car)return;
@@ -131,6 +166,7 @@ export class Renderer{
   this.pools=puddles(race.track);
   this.cars=race.cars.map(c=>{const v=vehicle(c),o=v.spare?v:lite(v);o.traverse(m=>m.layers.set(1));o.far(false);scene.add(o);return o});
   this.guide=race.trial?null:safetyCar(race.cfg.guide);if(this.guide){this.guide.traverse(m=>m.layers.set(1));scene.add(this.guide)}
+  this.crew=new Crew(race,this.cars,this.phone);scene.add(this.crew.group);
   if(race.trial){this.ghost=vehicle({color:1,num:0,car:race.humans[0].car},true);this.ghost.traverse(m=>m.layers.set(1));scene.add(this.ghost)}
   const arrow=document.createElement('canvas');arrow.width=64;arrow.height=128;const c=arrow.getContext('2d');if(c){c.fillStyle='#fff';c.beginPath();c.moveTo(32,8);c.lineTo(60,62);c.lineTo(60,112);c.lineTo(32,60);c.lineTo(4,112);c.lineTo(4,62);c.closePath();c.fill()}
   const line=this.line=new T.InstancedMesh(new T.PlaneGeometry(1.05,1.9),new T.MeshBasicMaterial({map:new T.CanvasTexture(arrow),transparent:true,opacity:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),34*race.players);
@@ -215,7 +251,7 @@ export class Renderer{
   const lp=Tk.sample(lead.s,lead.d);R.follow(lp.x,lp.z);
   for(const c of race.cars){
    if(c.gone||race.humans.every(h=>Math.abs(race.delta(c.s-h.s))>95))continue;
-   const q=race.view(c),b=Tk.sample(q.s,q.d),v=c.v,off=Math.abs(q.d)>9.4,near=Math.abs(race.delta(c.s-lead.s))<15,wet=[];
+   const q=race.view(c),b=Tk.sample(q.s,q.d),v=c.v,off=Math.abs(q.d)>9.4&&!c.inpit&&!Tk.paved(q.s,q.d),near=Math.abs(race.delta(c.s-lead.s))<15,wet=[];
    const fly=(k,up=0)=>[b.tx*v*k+(Math.random()-.5)*1.6,up+Math.random()*.6,b.tz*v*k+(Math.random()-.5)*1.6];
    if(race.t<=0&&race.count>0)continue;
    for(const [z,x] of [[1.72,-.86],[1.72,.86],[-1.68,-.8],[-1.68,.8]]){
@@ -243,7 +279,15 @@ export class Renderer{
   const {race,camera:cam}=this,Tk=race.track,q=race.view(c),v=c.v,mode=c.back?3:c.cam,chase=mode===0,wide=w/h;
   const motion=still?0:[0,.57,1][race.cfg.motion??1];
   const cut=V.fresh||V.mode!==mode||V.s===undefined||Math.abs(q.s-V.s)>v*dt*2+3;if(cut)V.fresh=true;V.mode=mode;V.s=q.s;
-  if(race.replay&&mode>=3){
+  // The tyre change is shown from above, like a broadcast. Cockpit drivers stay in the car.
+  const inBox=c.inpit&&c.boxLap?q.s-(c.boxLap*Tk.L+boxAt(c.id)):99,above=mode!==1&&!c.back&&inBox>-.35&&inBox<3.2&&(c.hold>0||c.fresh);
+  if(above!==!!V.above){V.above=above;V.fresh=true;V.s=undefined}
+  if(above){
+   const p=Tk.sample(q.s,q.d),b=Tk.sample(c.boxLap*Tk.L+boxAt(c.id),PIT.box),x=-b.tz,z=b.tx,high=(8.6-.45*Math.min(1,(c.hold||0)/2.4)*motion)*Math.max(1,1.55/wide);
+   cam.position.set(b.x-x*.55,b.y+high,b.z-z*.55);cam.up.set(x,0,z);cam.fov=46;cam.aspect=wide;cam.near=.35;cam.updateProjectionMatrix();cam.lookAt(b.x-x*.1,b.y,b.z-z*.1);cam.up.set(0,1,0);cam.updateMatrixWorld();V.s=q.s;V.mode=mode;
+   return {q,p,mode:0,chase:false};
+  }
+  if(race.replay&&(mode===3||mode===4)){
    // Both views glide with the car and never cut. Everything comes from the replay clock, so scrubbing gives the same picture.
    const p=Tk.sample(q.s,q.d),t=race.t,edge=x=>clamp(x,-12.2,12.2);let target;
    // The heading is averaged over a stretch of road, which takes the twitch out of kerbs and quick direction changes.
@@ -268,25 +312,28 @@ export class Renderer{
   const pull=clamp(((c.gas||0)*(1-v/110)-(c.brake||0)*1.1)*.75+(c.boost?.35:0),-1,1);
   V.pull=ease(V.pull||0,pull,3.2);V.yaw=ease(V.yaw,q.yaw,chase?6.5:30);V.lat=ease(V.lat,c.steer||0,4);
   if(c.flash>0&&!V.hit)V.trauma=Math.min(.6,V.trauma+.1+.22*(c.knock||.3));V.hit=c.flash>0;V.trauma=Math.max(0,V.trauma-dt*1.7);
-  const rumble=motion*(Math.abs(q.d)>9.4?Math.min(v*.0011,.045):Math.abs(q.d)>8.05?Math.min(v*.0006,.026):v*v*2.2e-7),hit=motion*V.trauma**2*.13;
-  const field=chase?Math.max(48,60-6*(wide-1.6)):67;V.fov=ease(V.fov,clamp(field+3+motion*(v*.07-3+(c.boost?2.8:0)),41,88),4);
+  const rumble=motion*(c.inpit?v*.00015:Math.abs(q.d)>9.4?Math.min(v*.0011,.045):Math.abs(q.d)>8.05?Math.min(v*.0006,.026):v*v*2.2e-7),hit=motion*V.trauma**2*.13;
+  // Onboard: the camera above the driver's head, looking over the helmet and the halo.
+  const top=mode===5,eye=this.cars?.[c.id]?.eye;
+  const field=top?58:chase?Math.max(48,60-6*(wide-1.6)):67;V.fov=ease(V.fov,clamp(field+3+motion*(v*.07-3+(c.boost?2.8:0)),41,88),4);
   cam.fov=V.fov;cam.aspect=wide;cam.near=chase||c.back?.35:.12;cam.updateProjectionMatrix();
-  const distance=chase?(wide<1?9.6:6.9)+V.pull*.51*motion:mode===1?(this.cars?.[c.id]?.eye?.z??-.13):mode===2?-2.37:2.65,height=chase?2.42:mode===1?(this.cars?.[c.id]?.eye?.y??.9):mode===2?.68:1.16;
+  const distance=chase?(wide<1?9.6:6.9)+V.pull*.51*motion:top?(eye?.z??-.13)+.44:mode===1?(this.cars?.[c.id]?.eye?.z??-.13):mode===2?-2.37:2.65,height=chase?2.42:top?(eye?.y??.9)+.42:mode===1?(this.cars?.[c.id]?.eye?.y??.9):mode===2?.68:1.16;
   const p=Tk.sample(q.s,q.d),ang=p.angle+V.yaw*(chase?.31+.11*motion:1),t=race.t,jx=(Math.sin(t*61)+Math.sin(t*37.3))*.5,jy=(Math.sin(t*73.1)+Math.sin(t*47.7))*.5;
   cam.position.set(p.x-distance*Math.sin(ang),p.y+height-distance*p.dy+rumble*jy+hit*jy,p.z+distance*Math.cos(ang));
   if(chase){const back=Tk.sample(q.s-distance,q.d);cam.position.y=Math.max(cam.position.y,back.y+1.3);cam.position.x+=-p.tz*-V.lat*.18*motion;cam.position.z+=p.tx*-V.lat*.18*motion}
   cam.position.x+=-p.tz*hit*jx;cam.position.z+=p.tx*hit*jx;
   const ahead=Tk.sample(q.s+(c.back?-21:18),q.d),aim=chase?.3:.22,yaw=ang+(c.back?PI:0),g=c.back?-1:1;
-  const dx=mix(Math.sin(yaw),ahead.tx*g,aim),dz=mix(-Math.cos(yaw),ahead.tz*g,aim),pitch=(c.back?-p.dy:p.dy)-(chase?.142:mode===1?.12:.054);
+  const dx=mix(Math.sin(yaw),ahead.tx*g,aim),dz=mix(-Math.cos(yaw),ahead.tz*g,aim),pitch=(c.back?-p.dy:p.dy)-(chase?.142:top?.3:mode===1?.12:.054);
   cam.lookAt(cam.position.x+dx,cam.position.y+pitch,cam.position.z+dz);
   V.roll=ease(V.roll||0,clamp(p.k*v*v*.0011,-.045,.045),6);cam.rotateZ(V.roll*motion*.8+hit*jx*.12);cam.updateMatrixWorld();
   return {q,p,mode,chase};
  }
  label(idx,c,q,cam){
   const {race}=this,Tk=race.track;
-   if(idx===0&&race.owned){
-   this.tags=[];
-   for(const o of race.cars){if(!o.human||o===c||o.gone)continue;const g=race.delta(o.s-q.s);if(Math.abs(g)>150||c.back)continue;const a=race.view(o),e=Tk.sample(a.s,a.d),v=new T.Vector3(e.x,e.y+1.75,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1)this.tags.push({id:o.id,x:v.x*.5+.5,y:.5-v.y*.5,far})}
+   if(idx===0){
+   this.tags=[];if(race.players>1||race.replay||!race.owned&&race.cfg.tags===0||this.views[0].above)return;
+   // Real players always have a tag. AI drivers only when they are close, so the view stays calm.
+   for(const o of race.cars){if(o===c||o.gone||!o.human&&race.cfg.tags===0)continue;const g=race.delta(o.s-q.s);if(Math.abs(g)>(o.human?150:62)||c.back)continue;const a=race.view(o),e=Tk.sample(a.s,a.d),v=new T.Vector3(e.x,e.y+1.75,e.z),far=v.distanceTo(cam.position);v.project(cam);if(v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1)this.tags.push({id:o.id,x:v.x*.5+.5,y:.5-v.y*.5,far})}
   }
  }
  draw(dt=0){
@@ -306,6 +353,7 @@ export class Renderer{
    this.place(m,q.s,q.d,q.yaw,m.lean,m.dive);m.updateWheels(c.steer,q.s);
    m.stop.material.color.set(c.brake>.1?0xff2a18:c.boost?(U.uTime.value*9%1<.5?0xff2a18:0x2a0508):0x5a0a10).multiplyScalar(c.brake>.1||c.boost?5:1);
   });
+  this.crew?.update((o,...a)=>this.place(o,...a));race.cars.forEach((c,i)=>cars[i].ring?.(!!c.fresh));
   // The safety car pulls away in front of the grid while the lights count down.
   if(this.guide){const e=Math.max(0,3.4-Math.max(0,race.count))+(race.count>0?0:race.t),s=12+2.9*e*e,G=this.guide;G.visible=e<7&&!race.replay;if(G.visible){this.place(G,s,Tk.sample(s).line*.5,0);const f=U.uTime.value*3%1<.5;G.lights.forEach((l,i)=>l.material.color.set(f===!i?0xff9a10:0x3a1c00).multiplyScalar(f===!i?4:1))}}
   if(this.ghost){const p=race.ghostFrame();this.ghost.show=!!p&&Math.abs(race.delta(p[0]-race.humans[0].s))>3;if(p)this.place(this.ghost,...p)}
@@ -315,9 +363,9 @@ export class Renderer{
    const c=!idx&&race.watch||race.humans[idx],V=this.views[idx],{q,p,mode,chase}=this.look(c,V,w,h,dt);
    const motion=still?0:[0,.57,1][race.cfg.motion??1];
    cars.forEach((m,i)=>{
-    const o=race.cars[i],gap=race.delta(o.s-q.s),own=o===c;if(own)o.rev=rpm(o);m.cockpit(own&&mode===1,o,race);
+    const o=race.cars[i],gap=race.delta(o.s-q.s),own=o===c;if(own)o.rev=rpm(o);m.cockpit(own&&mode===1,o,race);if(own&&mode===5&&m.rim){m.rim.visible=true;m.dash?.(o,race)}
     m.far(!own&&Math.abs(gap)>(this.tier===0?26:48));
-    m.visible=!o.gone&&(own?mode===0||mode===1||race.replay&&mode>=3:Math.abs(gap)<L.far)&&!(o.soft>0&&!own&&U.uTime.value*10%1<.4);
+    m.visible=!o.gone&&(own?mode===0||mode===1||mode===5||race.replay&&mode>=3:Math.abs(gap)<L.far)&&!(o.soft>0&&!own&&U.uTime.value*10%1<.4);
    });
    if(this.ghost)this.ghost.visible=this.ghost.show;
    this.line.visible=!!drawLine&&!c.back;

@@ -19,7 +19,7 @@ const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replace
 let db;
 try{db=JSON.parse(localStorage.getItem('apexGP1'))}catch{}
 const seasons=db?.seasons||[null,null];
-const cfg={guide:1,pits:0,plan:0,track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,motion:1,radar:1,fx:{},auto:isPhone()?1:0,...db?.cfg};
+const cfg={tags:1,guide:1,pits:0,plan:0,track:0,mode:0,laps:3,ai:7,skill:1,quality:1,assist:1,line:1,camera:0,manual:0,sound:1,ghost:1,slot:0,touch:0,open:1,motion:1,radar:1,fx:{},auto:isPhone()?1:0,...db?.cfg};
 // Version 6 starts phones with automatic gas and guided driving. Both can be changed in Settings.
 if(!(cfg.v>=6)){if(isPhone()){cfg.auto=1;cfg.assist=2}cfg.v=6}
 if(!tracks[cfg.track])cfg.track=0;
@@ -88,7 +88,7 @@ function lobby(){
  if(!room){
   if(wait)return pane('Online race','Connecting','<p class="tip busy" role="status">'+escape(wait)+'</p>'+primary('back','Cancel','prev'));
   const rooms=openRooms.length?'<div class="label" style="margin:1.1em 0 .5em;font-weight:700">Open rooms</div><div class="rows">'+openRooms.map(o=>'<button class="nav row" data-do="joinroom" data-code="'+escape(o.code)+'"><span><b>'+escape(o.code)+'</b> &nbsp; '+escape(o.host)+'</span><span class="value">'+tracks[o.track].name+' &nbsp; '+o.n+' / '+MAX_PLAYERS+'</span></button>').join('')+'</div>':'';
-  return pane('Online race','Join a room','<p class="tip lead">Scan the host’s QR with your phone camera or enter the four letters below. Everyone needs the v8 preview.</p><div class="rows"><label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="'+escape(codeText)+'"'+(isTouchScreen()?' readonly inputmode="none"':'')+'></label></div>'+primary('join','Join room','users')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':'')+rooms+'<div class="rows" style="margin-top:1em">'+action('create','Create a room '+ic('next'))+action('back','Multiplayer menu')+'</div>');
+  return pane('Online race','Join a room','<p class="tip lead">Scan the host’s QR with your phone camera or enter the four letters below. Everyone needs version 8.1 of the game.</p><div class="rows"><label class="field">Room code<input class="nav" id="roomcode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="'+escape(codeText)+'"'+(isTouchScreen()?' readonly inputmode="none"':'')+'></label></div>'+primary('join','Join room','users')+(netError?'<p class="tip bad" role="alert">'+escape(netError)+'</p>':'')+rooms+'<div class="rows" style="margin-top:1em">'+action('create','Create a room '+ic('next'))+action('back','Multiplayer menu')+'</div>');
  }
  const o=room.opts;
  const list='<div class="scores">'+room.players.map((p,i)=>'<div class="line'+(i===room.you?' mine':'')+'" style="--col:'+colours[p.color]+'"><b>'+(i+1)+'</b><b>'+escape(p.name)+'</b><small>'+(i===room.you?'You':'')+' '+escape(CARS[p.car]?.name||'')+'</small><span>#'+p.num+'</span></div>').join('')+'</div>';
@@ -151,7 +151,7 @@ const key=k=>'<kbd>'+k+'</kbd>';
 const primary=(id,txt,ico='race')=>'<button class="primary nav" data-do="'+id+'"><span>'+ic(ico)+'<b>'+txt+'</b></span></button>';
 const choices={
  car2:['P2 car',CARS.map(c=>c.name)],guide:['Safety car',['Off','BMW M4 CSL','AMG GT']],cupcar:['Your car',GRID.map(i=>CARS[i].name)],pits:['Pit stop',['Off','On']],plan:['Box on lap',[]],track:['Circuit',tracks.map(t=>t.name)],laps:['Laps',[1,2,3,5,7,9,10]],skill:['AI difficulty',['Rookie','Sport','Expert','Elite']],ai:['AI opponents',[0,3,5,7,9]],
- motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],auto:['Automatic gas',['Off','On']],touch:['Touch controls',['Auto','Slide','Buttons','Off','Tilt']],slot:['Active driver',[]],car:['Your car',CARS.map(c=>c.name)]
+ motion:['Camera motion',['Steady','Balanced','Dynamic']],radar:['Proximity alerts',['Off','On']],assist:['Driving assists',['Pro','Sport','Guided']],camera:['Starting camera',['Chase','Cockpit','Nose','Onboard']],tags:['Name tags',['Off','On']],line:['Racing line',['Off','On']],sound:['Audio',['Off','On']],ghost:['Best lap ghost',['Off','On']],quality:['Graphics',['Performance','Adaptive','High']],open:['Who can join',['Code only','Anyone']],manual:['Transmission',['Automatic','Manual']],auto:['Automatic gas',['Off','On']],touch:['Touch controls',['Auto','Slide','Buttons','Off','Tilt']],slot:['Active driver',[]],car:['Your car',CARS.map(c=>c.name)]
 };
 const trackLine=t=>mapSVG(t)+'<span class="what"><b>'+t.name+'</b>'+locationLabel(t)+'</span>';
 function row(k){
@@ -167,7 +167,8 @@ function engineLine(){
  return 'Full 3D on '+escape(x.gpu)+(x.hdr?'':', simple mode')+(x.report?'. '+escape(x.report):'');
 }
 function footer(){
- const pad=menuPad,home=page==='home',help=page==='controls',back=page==='pause'?'Resume':page==='results'?'Main menu':'Back';
+ const pad=menuPad,home=page==='home',help=page==='controls',back=page==='pause'?'Resume':page==='results'?'Main menu':page==='online'&&net?.room?'Leave room':'Back';
+ const up=$('#goback');up.hidden=home;if(up.dataset.text!==back){up.dataset.text=back;up.innerHTML=ic('prev')+'<span>'+back+'</span>'}
  foot.className=pad?'pad':'';
  foot.innerHTML='<div class="hints"><span class="hint navigate"><span class="keyset">'+(pad?key('D-pad'):key(ic('up'))+key(ic('down')))+'</span>Navigate</span><button class="hint" data-do="select">'+key(pad?'A':'Enter')+'Select</button>'+
  (!home?'<button class="hint" data-do="back">'+key(pad?'B':'Esc')+back+'</button>':'')+'</div>'+
@@ -200,8 +201,9 @@ function show(pageName,index=0){
  utilities();footer();display.sync();
  let html='';
  if(page==='home'){
-  html='<section class="home">'+light('Main menu &nbsp; / &nbsp; v8 preview')+'<div class="menu">'+modes.map((m,i)=>'<button class="tile nav" data-do="mode" data-num="'+i+'"><span>'+ic(images[i])+'<b>'+m+'</b></span></button>').join('')+'</div></section><button id="feature" data-do="circuits" title="Choose circuit">'+mapSVG(t)+'<span class="feature-line"></span><span><span class="sport">'+t.name+'</span>'+locationLabel(t)+'</span></button>';
+  html='<section class="home">'+light('Main menu')+'<div class="menu">'+modes.map((m,i)=>'<button class="tile nav" data-do="mode" data-num="'+i+'"><span>'+ic(images[i])+'<b>'+m+'</b></span></button>').join('')+'</div></section><button id="feature" data-do="circuits" title="Choose circuit">'+mapSVG(t)+'<span class="feature-line"></span><span><span class="sport">'+t.name+'</span>'+locationLabel(t)+'</span></button>';
  }else if(page==='cup'){html=cupPage();
+ }else if(page==='view'){html=viewer();
  }else if(page==='multi'){html=hub();
  }else if(page==='setup'){
   const trial=cfg.mode===1,duo=cfg.mode===2;
@@ -215,13 +217,13 @@ function show(pageName,index=0){
  }else if(page==='online')html=lobby();
  else if(page==='controls')html=controls();
  else if(page==='settings'){
-  html=pane('Preferences','Settings',rows(['quality','motion'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','radar','camera','touch',...(touchMode()!==3?['auto']:[]),'sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens steer with a sliding thumb by default.','Slide your left thumb to steer.','Use the arrow buttons to steer.','Touch driving is hidden.','Tilt the phone to steer.'][cfg.touch]+'</p><p class="tip engine">'+engineLine()+'</p>'+primary('back','Done','settings'));
+  html=pane('Preferences','Settings',rows(['quality','motion'])+'<div class="rows" style="margin-top:.47em">'+action('effects','Visual effects <span class="value">'+EFFECTS.filter(([k])=>on[k].value).length+' / '+EFFECTS.length+' on '+ic('next')+'</span>')+'</div><div style="height:.47em"></div>'+rows(['assist','manual','line','radar','tags','camera','touch',...(touchMode()!==3?['auto']:[]),'sound'])+'<p class="tip">'+assistTips[cfg.assist]+' '+['Touchscreens steer with a sliding thumb by default.','Slide your left thumb to steer.','Use the arrow buttons to steer.','Touch driving is hidden.','Tilt the phone to steer.'][cfg.touch]+'</p><p class="tip engine">'+engineLine()+'</p>'+primary('back','Done','settings'));
  }else if(page==='effects'){
   html=pane('Graphics','Visual effects','<p class="tip" style="margin:0 0 1em">Switch each effect on or off. Pause a race to compare them live. The Performance level, and Adaptive on slower devices, may skip some to keep the game smooth.</p><div class="rows fx">'+EFFECTS.map(([k,n,d])=>'<button class="nav row" data-do="fx" data-key="'+k+'" aria-pressed="'+!!on[k].value+'"><span>'+n+'<small>'+d+'</small></span><span class="switch"></span></button>').join('')+'</div>'+primary('back','Done','settings'),'effects');
  }else if(page==='garage'||page==='profile'){
   const d=drivers[editor],profile=page==='profile';
   let form='<div class="tabs">'+drivers.map((a,i)=>'<button class="tab nav '+(editor===i?'chosen':'')+'" data-num="'+i+'" data-do="edit">'+escape(a.name)+'</button>').join('')+'</div><div class="label first">11 teams &nbsp; / &nbsp; 2 special cars</div><div class="garagecars">'+[...GRID,5,6].map(i=>{const c=CARS[i];return '<button style="--ink:'+(c.body||colours[c.color])+'" class="nav carpick'+(d.car===i?' chosen':'')+'" data-do="pickcar" data-num="'+i+'"><b>'+c.name+'</b><small>'+c.about+'</small></button>'}).join('')+'</div><div class="stats">'+RATINGS.map(([k,n])=>{const v=rating(CARS[d.car],k);return '<div><span>'+n+'</span><i style="--v:'+v*10+'%"></i><b>'+v+'</b></div>'}).join('')+'</div><div class="label">Paint</div><div class="swatches"><button class="nav swatch team '+(d.paint?'':'chosen')+'" data-do="team">Team</button>'+colours.map((v,i)=>'<button class="nav swatch '+(d.paint&&d.color===i?'chosen':'')+'" aria-label="'+['Red','Blue','Amber','Purple','Mint','White','Pink','Lime'][i]+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div><div class="rows"><label class="field">Driver name<input class="nav" id="playername" value="'+escape(d.name)+'" maxlength="13" autocomplete="off"></label><button class="row nav" data-do="number">Race number<span class="value"><span data-minus="1">'+ic('prev')+'</span>'+String(d.num).padStart(2,0)+ic('next')+'</span></button></div>';
-  html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet')+'<p class="tip credits">AMG GT by Ddiaz Design, simplified and recoloured for noncommercial use, CC BY-NC-SA 4.0. Other 3D models from Sketchfab, CC BY 4.0, changed for this game: Dave Love SketchFab, amogusstrikesback2 (McLaren), Mpgs Studios (BMW), SDC PERFORMANCE (steering wheel). Unofficial, not connected with Formula 1 or any team.</p>','garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">'+CARS[d.car].name+' &nbsp; / &nbsp; Drag to rotate'+(CARS[d.car].base?'<br>Preview livery on shared chassis':'')+'</p></aside>';
+  html=pane(profile?'Local drivers':'Car setup',profile?'Driver profile':'Garage',form+'<div class="sub">'+history[editor]+(history[editor]===1?' race':' races')+' completed &nbsp; / &nbsp; '+(editor===cfg.slot?'Active driver':'Second driver')+'</div>'+primary('use',editor===cfg.slot?'Done':'Use driver','helmet')+'<p class="tip credits">AMG GT by Ddiaz Design, simplified and recoloured for noncommercial use, CC BY-NC-SA 4.0. Other 3D models from Sketchfab, CC BY 4.0, changed for this game: Dave Love SketchFab, amogusstrikesback2 (McLaren), Mpgs Studios (BMW), SDC PERFORMANCE (steering wheel). Unofficial, not connected with Formula 1 or any team.</p>','garage')+'<aside class="side"><div id="showcar"></div><div class="sport" style="color:'+colours[d.color]+'">#'+String(d.num).padStart(2,0)+' &nbsp; '+escape(d.name)+'</div><p class="sub">'+CARS[d.car].name+' &nbsp; / &nbsp; Drag to rotate'+(CARS[d.car].base?'<br>Team colours on a shared car body':'')+'</p><button class="nav open3d" data-do="view3d">'+ic('expand')+' Full 3D view</button></aside>';
  }else if(page==='pause'){
   html=pane('Lap '+Math.min(race.laps,race.humans[0].lap+1)+' / '+race.laps+' &nbsp; '+race.track.name,online?'Race menu':'Paused',(online?'<p class="tip">The online race keeps running while this menu is open.</p>':'')+primary('resume','Resume','play')+'<div class="rows" style="margin-top:1em">'+replayLink()+(online?'':action('restart','Restart race'))+action('controls','Controls')+action('settings','Settings')+action('home','Exit to main menu')+'</div>');
  }else if(page==='report'){
@@ -259,21 +261,48 @@ function change(k,dir){
  if(k==='sound')audio.set();
  if(paused&&race){
   race.cfg[k]=cfg[k];
-  if(k==='camera')race.humans.forEach(c=>c.cam=cfg.camera);
+  if(k==='camera')race.humans.forEach(c=>c.cam=cfg.camera===3?5:cfg.camera);
  }
  save();show(page,focus);
 }
+// ---- The whole screen for one car: turn it, come closer, sit in it
+const VIEWS=[['car','Whole car'],['front','Front'],['side','Side'],['rear','Rear'],['top','Top'],['wheel','Wheel'],['cockpit','Cockpit']];
+let viewAt='car',bare=false;
+function viewer(){
+ const d=drivers[editor],c=CARS[d.car],flat=renderer?.fallback;
+ return '<section class="viewer'+(bare?' bare':'')+'"><div id="showcar" class="stage" aria-label="3D view of the '+c.name+'"></div>'+
+ '<div class="vtop"><button class="nav" data-do="back">'+ic('prev')+' Garage</button><span></span>'+(flat?'':'<button class="nav" data-do="vspin" aria-pressed="'+spinning+'">'+ic('reset')+' Turn</button>')+'<button class="nav" data-do="vhide">'+ic('eye')+' Hide buttons</button></div>'+
+ '<div class="vname"><button class="nav" data-do="vcar" data-num="-1" aria-label="Previous car">'+ic('prev')+'</button><div><h1>'+c.name+'</h1><p>'+c.about+'</p></div><button class="nav" data-do="vcar" data-num="1" aria-label="Next car">'+ic('next')+'</button></div>'+
+ '<div class="vbar">'+(flat?'':'<div class="vviews">'+VIEWS.filter(([k])=>k!=='cockpit'||c.id!=='mclaren').map(([k,n])=>'<button class="nav'+(viewAt===k?' chosen':'')+'" data-do="vlook" data-key="'+k+'">'+n+'</button>').join('')+'</div>')+
+ '<div class="swatches"><button class="nav swatch team '+(d.paint?'':'chosen')+'" data-do="team">Team</button>'+colours.map((v,i)=>'<button class="nav swatch '+(d.paint&&d.color===i?'chosen':'')+'" aria-label="Paint '+(i+1)+'" style="background:'+v+'" data-do="colour" data-num="'+i+'"></button>').join('')+'</div></div>'+
+ '<p class="vtip">'+(flat?'Drag to turn':isTouchScreen()?'Drag to turn, pinch to zoom':'Drag to turn, scroll to zoom')+'</p></section>';
+}
+function lookFrom(k){viewAt=k;if(studio?.aim)studio.aim(k);if(k!=='car')spinning=false}
 function garage(){
  const el=$('#showcar'),c=drivers[editor];
  if(!renderer)renderer=new Renderer();
  if(renderer.fallback){studio=new Showroom(el,c);studio.spin(angle)}
- else{const want=c.car;el.classList.add('busy');studio=null;modelsReady([want]).then(()=>{if($('#showcar')===el&&drivers[editor].car===want){el.classList.remove('busy');renderer.garage(el,drivers[editor]);studio=renderer}})}
- dragging=false;
+ else{const want=c.car;el.classList.add('busy');studio=null;modelsReady([want]).then(()=>{if($('#showcar')===el&&drivers[editor].car===want){el.classList.remove('busy');renderer.garage(el,drivers[editor],page==='view');studio=renderer;if(page==='view')studio.aim(viewAt,true)}})}
+ dragging=false;if(page==='view'&&!renderer.fallback)return orbit(el);
  el.onpointerdown=e=>{drag=e.clientX;dragging=true;el.setPointerCapture(e.pointerId);spinning=false};
  el.onpointermove=e=>{if(dragging){angle+=(e.clientX-drag)*.015;drag=e.clientX}};
  el.onlostpointercapture=()=>{dragging=false};
 }
+// One finger or the mouse turns the car, two fingers or the wheel zoom.
+function orbit(el){
+ const at=new Map();let span=0,moved2=0;
+ el.onpointerdown=e=>{at.set(e.pointerId,[e.clientX,e.clientY]);el.setPointerCapture(e.pointerId);dragging=true;moved2=0;span=0};
+ el.onpointermove=e=>{
+  const p=at.get(e.pointerId);if(!p||!studio?.turn)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];p[0]=e.clientX;p[1]=e.clientY;moved2+=Math.abs(dx)+Math.abs(dy);if(moved2>6)spinning=false;
+  if(at.size===1)studio.turn(-dx*.0085,dy*.0065);
+  else{const [a,b]=[...at.values()],s=Math.hypot(a[0]-b[0],a[1]-b[1]);if(span)studio.zoom(span/Math.max(20,s));span=s}
+ };
+ el.onlostpointercapture=el.onpointercancel=e=>{at.delete(e.pointerId);span=0;dragging=at.size>0;if(!at.size){if(bare&&moved2<7){bare=false;$('.viewer')?.classList.remove('bare')}const b=$('[data-do=vspin]');b?.setAttribute('aria-pressed',spinning)}};
+ el.onwheel=e=>{e.preventDefault();studio?.zoom?.(Math.exp(Math.max(-60,Math.min(60,e.deltaY))*.0022))};
+ el.ondblclick=()=>{lookFrom('car');show('view',focus)};
+}
 function leave(){
+ if(page==='view'){if(bare){bare=false;$('.viewer')?.classList.remove('bare');return}return show('garage',editor)}
  if(page==='race')return pause();
  if(page==='pause')return resume();
  if(page==='report')return show('results');
@@ -351,6 +380,11 @@ function perform(btn,dir=1){
  else if(a==='number'){drivers[editor].num=mod(drivers[editor].num+dir-1,99)+1;save();show(page,focus)}
  else if(a==='colour'){drivers[editor].color=n;drivers[editor].paint=1;save();show(page,focus)}
  else if(a==='team'){drivers[editor].paint=0;save();show(page,focus)}
+ else if(a==='view3d'){viewAt='car';bare=false;show('view',0)}
+ else if(a==='vlook'){lookFrom(btn.dataset.key);$$('.vviews button').forEach(b=>b.classList.toggle('chosen',b===btn));$('[data-do=vspin]')?.setAttribute('aria-pressed',spinning)}
+ else if(a==='vspin'){spinning=!spinning;btn.setAttribute('aria-pressed',spinning)}
+ else if(a==='vhide'){bare=true;$('.viewer').classList.add('bare')}
+ else if(a==='vcar'){const list=[...GRID,5,6],d=drivers[editor];d.car=list[mod(list.indexOf(d.car)+n,list.length)];if(viewAt==='cockpit'&&CARS[d.car].id==='mclaren')viewAt='car';save();show(page,focus)}
  else if(a==='pickcar'){drivers[editor].car=n;save();show(page,focus)}
  else if(a==='code')keypad();
  else if(a==='use'){cfg.slot=editor;save();leave()}
@@ -402,10 +436,11 @@ function touchIndicator(pointer,p){
  el.style.cssText='left:'+p.x+'px;top:'+p.y+'px;--r:'+p.range+'px';el.innerHTML='<i></i>';
  game.appendChild(el);
 }
+const nextCam=cam=>{const list=renderer?.fallback?[0,1,2]:[0,1,5,2];return list[(list.indexOf(cam)+1)%list.length]};
 function driverAction(id,a){
  const c=race?.humans[id];if(!c||page!=='race')return;
  if(a==='replay'){if(tape?.length>=.5){pause();openReplay()}else toast('The replay starts recording when the race starts');return}
- if(a==='cam'){c.cam=(c.cam+1)%3;c.prompt=['Chase camera','Cockpit camera','Nose camera'][c.cam];c.promptTime=1}
+ if(a==='cam'){c.cam=nextCam(c.cam);c.prompt={0:'Chase camera',1:'Cockpit camera',5:'Onboard camera',2:'Nose camera'}[c.cam];c.promptTime=1}
  else if(a==='reset')race.reset(c);
  else if(a==='up'||a==='down')race.shift(c,a==='up'?1:-1);
  else if(a==='pause')pause();
@@ -771,9 +806,10 @@ function loop(now){
    advance(dt,now,false);
    if(!race.classified&&raceOver(now)){paused=false;finish()}
    else if(page==='results'){const k=race.cars.filter(c=>c.finish).length+':'+!!net.room?.host;if(k!==resultsKey){resultsKey=k;show('results',focus)}}
- }else if((page==='garage'||page==='profile')&&studio&&now>stamp+(renderer.fallback?52:15)){
-   if(spinning)angle+=Math.min(.1,(now-stamp)/1000)*.28;
-   studio.spin(angle);stamp=now;
+ }else if((page==='garage'||page==='profile'||page==='view')&&studio&&now>stamp+(renderer.fallback?52:15)){
+   const past=Math.min(.1,(now-stamp)/1000);if(page==='view'&&studio.turn){if(spinning)studio.turn(past*.3,0);studio.show360(past)}
+   else{if(spinning)angle+=past*.28;studio.spin(angle)}
+   stamp=now;
  }else if(page==='online'&&now>roomsAt+2000){roomsAt=now;askRooms()}
 }
 // Turning a phone, or the address bar sliding away, changes the picture size. Draw again at once, also while paused, so the screen never stays black.
@@ -797,7 +833,7 @@ function nextRival(dir){
  const at=list.indexOf(race.watch);race.watch=list[mod(at<0?0:at+dir,list.length)];
  renderer.views?.forEach(v=>v.fresh=true);doneAt=0;watchBar();
 }
-function watchCam(){if(race?.watch)race.watch.cam=(race.watch.cam+1)%3}
+function watchCam(){if(race?.watch)race.watch.cam=nextCam(race.watch.cam)}
 const bar=document.createElement('div');bar.id='watch';bar.hidden=true;document.body.append(bar);
 bar.innerHTML='<div class="who"><button data-w="-1" aria-label="Previous driver">'+ic('prev')+'</button><span><small>Watching</small><b></b></span><button data-w="1" aria-label="Next driver">'+ic('next')+'</button></div><button data-w="cam">'+ic('camera')+' View</button><button data-w="end">Results</button>';
 bar.onclick=e=>{const w=e.target.closest('[data-w]')?.dataset.w;if(!w)return;audio.blip(600,.04);if(w==='cam')watchCam();else if(w==='end')show('results');else nextRival(+w)};
@@ -810,9 +846,9 @@ function dropReplay(){if(playback){playback.el.remove();playback=null;if(rendere
 // ---- Every page has its own address, so the browser's back and forward buttons work and pages can be linked.
 const slug=t=>t.name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),modePaths=['quick-race','time-trial','split-screen'];
 function address(){
- return {home:'/',cup:'/championship',multi:'/multiplayer',setup:'/'+modePaths[cfg.mode],tracks:'/circuits',online:net?.room?'/online/'+net.room.code.toLowerCase():'/online',garage:'/garage',profile:'/drivers',settings:'/settings',effects:'/settings/effects',controls:'/controls',results:'/results',report:'/results/analysis',replay:'/replay'}[page]||'/race/'+slug(race?.track||tracks[cfg.track]);
+ return {home:'/',cup:'/championship',multi:'/multiplayer',setup:'/'+modePaths[cfg.mode],tracks:'/circuits',online:net?.room?'/online/'+net.room.code.toLowerCase():'/online',garage:'/garage',view:'/garage/3d',profile:'/drivers',settings:'/settings',effects:'/settings/effects',controls:'/controls',results:'/results',report:'/results/analysis',replay:'/replay'}[page]||'/race/'+slug(race?.track||tracks[cfg.track]);
 }
-const titles={cup:'Championship',multi:'Multiplayer',home:'Apex GP',setup:'Race setup',tracks:'Circuits',online:'Online race',garage:'Garage',profile:'Drivers',settings:'Settings',effects:'Visual effects',controls:'Controls',results:'Results',report:'Lap analysis',replay:'Replay',race:'Race',pause:'Paused',watch:'Watching'};
+const titles={cup:'Championship',multi:'Multiplayer',home:'Apex GP',setup:'Race setup',tracks:'Circuits',online:'Online race',garage:'Garage',view:'3D view',profile:'Drivers',settings:'Settings',effects:'Visual effects',controls:'Controls',results:'Results',report:'Lap analysis',replay:'Replay',race:'Race',pause:'Paused',watch:'Watching'};
 function route(){
  const p=address();moved=1;
  if(page!=='home')document.title=titles[page]+' · Apex GP';else document.title='Apex GP';
@@ -836,7 +872,7 @@ function visit(p){
  if(a==='circuits'){trackFrom='setup';filter='all';return show('tracks',cfg.track)}
  if(a==='online'&&!b&&net?.room){net.close();wait=''}
  if(a==='online'){if(/^[a-z]{4}$/.test(b||'')&&!net?.room)return joinRoom(b.toUpperCase());return perform({dataset:{do:'online'}})}
- if(a==='garage'||a==='drivers'){editor=cfg.slot;prev='home';prevFocus=0;return show(a==='garage'?'garage':'profile',editor)}
+ if(a==='garage'||a==='drivers'){editor=cfg.slot;prev='home';prevFocus=0;return a==='garage'&&b==='3d'?show('view',0):show(a==='garage'?'garage':'profile',editor)}
  if(a==='settings'||a==='controls'){prev='home';prevFocus=0;return show(b==='effects'?'effects':a,a==='controls'?tab:0)}
  show('home',homeFocus);
 }
@@ -892,10 +928,20 @@ function keypad(){
 // Typing a name in landscape: lift the field above the keyboard.
 document.addEventListener('focusin',e=>{if(isPhone()&&e.target.id==='playername')e.target.closest('label').classList.add('typing')});
 document.addEventListener('focusout',e=>e.target.closest?.('label')?.classList.remove('typing'));
+// The first visit starts with a name. Everything else can wait.
+function welcome(then){
+ const d=document.createElement('dialog');d.className='welcome';
+ d.innerHTML='<form><img src="'+$('#header img').src+'" alt=""><h2>Welcome to Apex GP</h2><label for="firstname">What is your name?</label><input id="firstname" maxlength="13" autocomplete="nickname" enterkeyhint="go" spellcheck="false" placeholder="Driver name"><p>Friends see it in online races. You can change it in the Garage.</p><div><button type="button" class="later">Skip</button><button class="go">Continue</button></div></form>';
+ const box=d.querySelector('input'),end=()=>{cfg.named=1;save();d.close()};
+ d.querySelector('form').onsubmit=e=>{e.preventDefault();const v=box.value.replace(/[<>&"\u0000-\u001f]/g,'').trim().slice(0,13);if(!v){box.focus();box.classList.add('need');return}driver(0).name=v;audio.blip(760,.06);end();show(page,focus)};
+ d.querySelector('.later').onclick=end;d.oncancel=e=>{e.preventDefault();end()};d.onkeydown=e=>e.stopPropagation();
+ d.onclose=()=>{d.remove();turnCheck();then?.()};document.body.append(d);d.showModal?d.showModal():d.setAttribute('open','');box.focus();turnCheck();
+}
 const joinRoom=code=>{cfg.mode=2;codeText=code;show('online');connect({t:'join',code,...me()},'Joining room '+code+'…')};
 const first=location.hash.slice(1);
 try{window.history.replaceState(null,'',location.pathname+location.search+'#/')}catch{}
 show('home');requestAnimationFrame(loop);
 document.getElementById('boot')?.remove();
-if(invite)joinRoom(invite);else if(first.startsWith('/')&&first.length>1)visit(first);
+const enterSite=()=>{if(invite)joinRoom(invite);else if(first.startsWith('/')&&first.length>1)visit(first)};
+if(!cfg.named&&/^Driver 0\d$/.test(driver(0).name))welcome(enterSite);else enterSite();
 window.addEventListener('hashchange',()=>{const c=/^#join-([a-z]{4})$/i.exec(location.hash)?.[1];if(c&&!race)joinRoom(c.toUpperCase())});

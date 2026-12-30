@@ -39,14 +39,8 @@ dialog.qrbig{margin:auto;padding:1.3em;border-radius:1em;border:1px solid #fffff
 body[data-page=setup] .pitinfo{display:block}
 .pitstatus{display:flex;gap:.62em;font:bold .97em Barlow,sans-serif;align-items:center;margin-top:.4em;width:max-content;padding:.3em .7em;color:white;background:#031115d9;border-radius:.2em;border-left:.2em solid #ff7622}
 .pitstatus b{color:#ffd192}
-.pitview{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(39%,48vh);padding:.8em 1.2em;background:#041419f2;color:white;border:1px solid #71c2cf55;border-radius:.55em;text-align:center;z-index:4}
-.pitview strong{font:italic 800 1.3em Exo,sans-serif;display:block}
-.pitview small{color:#ff974d;font-weight:700;letter-spacing:.1em}
-.pitview svg{width:100%;display:block;margin:.24em auto}
-.pitview[hidden]{display:none}
-.split .pitview{width:41%;font-size:.87em}
-@media(max-aspect-ratio:1/1){.cupgrid{grid-template-columns:1fr}.home .tile{min-height:6.55vh}.home .menu{gap:.8vh}.home{margin-bottom:1vh}.pitview{width:58%}}
-@media(max-height:550px) and (orientation:landscape){.home .tile{min-height:10.7vh}.home .menu{gap:.85vh}.home .eyebrow{margin-bottom:.65em}.home .tile b{font-size:1.12em}.home .tile svg{width:1.4em}.cupgrid{gap:2.4vw}.cup .row{font-size:.87em}.cup .value{gap:.5em}.cup .primary b{font-size:1.06em}.pitview{padding:.45em .65em}}
+@media(max-aspect-ratio:1/1){.cupgrid{grid-template-columns:1fr}.home .tile{min-height:6.55vh}.home .menu{gap:.8vh}.home{margin-bottom:1vh}}
+@media(max-height:550px) and (orientation:landscape){.home .tile{min-height:10.7vh}.home .menu{gap:.85vh}.home .eyebrow{margin-bottom:.65em}.home .tile b{font-size:1.12em}.home .tile svg{width:1.4em}.cupgrid{gap:2.4vw}.cup .row{font-size:.87em}.cup .value{gap:.5em}.cup .primary b{font-size:1.06em}}
 
 #game.touchmode:not(.duo) .hud.withPit .mapbox{top:calc(max(8px,var(--st)) + 6em)}
 .mpchoice:hover:not(.active){border-color:#fb9457}

@@ -1,10 +1,12 @@
-# Apex GP v8 preview
+# Apex GP 8.1
 
-This private, noncommercial build is based on the supplied v7 game. The live v7 address has not been changed. Everyone in a room should use this same preview.
+[Read the 8.1 update notes](Apex-GP-v8.1-Updates.md).
+
+This build is for noncommercial use (see the model credits). Everyone in a room needs the same version.
 
 ## Play now
 
-Open `Apex-GP-v8-Preview.html` in a recent desktop browser for a self-contained game. The single file includes the graphics, models, fonts, code and notices. For QR invitations or a persistent address for local saves, use the launcher below.
+Open `Apex-GP-v8.1-Play.html` in a recent desktop browser for a self-contained game. The single file includes the graphics, models, fonts, code and notices. For QR invitations or a persistent address for local saves, use the launcher below.
 
 - For two people on one device, select **Multiplayer → Local split screen**. Select the car for each driver. Use WASD for Player 1 and the arrow keys for Player 2. One connected gamepad controls Player 2.
 - For a phone, slide your left thumb to steer and press Brake with your right. Automatic throttle, other input options and assists are in Settings.
@@ -24,17 +26,11 @@ The room supports up to 8 people and up to 12 cars including AI. Quick Match sea
 
 ## Pit strategy
 
-Pit stops default to Off. The option appears in races of 5, 7, 9 or 10 laps. Short races and time trials bypass the feature. On enables tyre wear and one automatic stop for each driver. Wear gradually affects grip and acceleration. The host selects one lap for the human players, from lap 2 through the penultimate lap. The AI varies its stop by up to one lap within that window.
+Pit stops default to Off. The option appears in races of 5, 7, 9 or 10 laps. Short races and time trials bypass the feature. On enables tyre wear and one automatic stop for each driver. Wear gradually affects grip and acceleration. The host selects one lap for the human players, from lap 2 through the penultimate lap. The AI varies its stop by up to one lap around the default midpoint within that window.
 
-The car spends 5 seconds entering, 2.4 seconds stationary for tyres, and 5 seconds leaving. The race clock continues for all 12.4 seconds. The car also covers some distance, so the net time lost depends on pace, tyre wear and track layout. The preview uses a guided path at the side of the circuit and an illustrated overhead service view. A separate 3D pit road and animated mechanics are future work.
+The stop drives itself: the car brakes for the pit lane, keeps to 80 km/h, stops for 2.4 seconds and drives out again. In 3D there is a real lane in front of the garages, a crew of 16 per car and an overhead camera during the tyre change. Cockpit drivers stay in the car. The first set is soft (S), the second is medium (M) and lasts longer. In guided tests the stop costs about 10 to 14 seconds, depending on the circuit.
 
-| Laps | Default pit lap | Extra race time in a guided Costa Veloce test |
-| --- | --- | --- |
-| 5 | 2 | 12.11 s |
-| 7 | 3 | 12.48 s |
-| 9 | 4 | 12.86 s |
-
-These tests compare the full stop and wear option against Off, with no opponents. They are examples from the game, not real-world timing data.
+You can also drive into the pit lane yourself. The 80 km/h limit applies there.
 
 ## Safety car
 
@@ -46,7 +42,7 @@ One driver per team competes at Melbourne Lake, Monte Carlo, Silverstone, Monza 
 
 All 11 teams from the [2026 Formula 1 team list](https://www.formula1.com/en/teams) are selectable. Handling numbers are game tuning. The five v7 models are joined by six distinct paint and handling options that reuse those models.
 
-| Entry | 3D body in this preview |
+| Entry | 3D body |
 | --- | --- |
 | Ferrari SF-26 | Ferrari |
 | Mercedes W17 | Mercedes |
@@ -62,15 +58,16 @@ All 11 teams from the [2026 Formula 1 team list](https://www.formula1.com/en/tea
 
 The MP4-X and Hispania F110 remain available outside Championship. Three potential replacements for later evaluation are [MCL40](https://sketchfab.com/3d-models/2026-mclaren-mcl40-96214ad5624f42a0861f77008f8d29e7), [AMR26](https://sketchfab.com/3d-models/2026-aston-martin-amr26-be9fbc27a1fd4e97ad4302f5aa5125d5) and [FW48](https://sketchfab.com/3d-models/2026-williams-fw48-4efa51e6d64a4192a83418f1b715c671). These are references only. No models from those links are bundled.
 
-## Suggested next changes
+## Cameras, 3D car view and names
 
-1. Add incident deployment in longer races. Use a local yellow for a spin. If a multi-car crash obstructs the racing line for several seconds, have the host call the safety car, show a yellow banner and prevent passes on track. Keep pits open and count any scheduled stop. Resume at the line after the obstruction clears, with a one-lap maximum for short events.
-2. Model a dedicated pit lane on one circuit first. Use the overhead view for the tyre change and a low exit camera when the jack drops. Keep the player's own camera active in the other half of split screen.
-3. Replace the six shared bodies as suitable source models become available. Test the full 11-car field on phones before offering a 22-car option.
+- Race cameras: Chase, Cockpit, Onboard (above the helmet) and Nose. Replays add Flyby and Aerial.
+- **Garage → Full 3D view** fills the screen with your car. Drag to turn, pinch or scroll to zoom, or use Front, Side, Rear, Top, Wheel and Cockpit.
+- The first visit asks for your name. Change it later in the Garage.
+- Settings → Name tags shows short tags above nearby AI cars. Real players always have a tag.
 
 ## Build and test
 
-Edit the game under `dist/`. Run `node standalone.mjs` from the project folder to refresh the HTML edition. The Node launcher serves `dist/` and the WebSocket endpoint in `server/`. Run `npm test` for race, circuit, mobile, multiplayer, pit, championship and asset checks. The QR payloads were separately decoded using ZBar. Browser checks used the flat renderer. Full WebGL appearance, physical controllers, phones and public internet races still need device testing.
+Edit the game under `dist/`. Run `node standalone.mjs` from the project folder to refresh the HTML edition. The Node launcher serves `dist/` and the WebSocket endpoint in `server/`. Run `npm test` for race, circuit, mobile, multiplayer, pit, championship and asset checks. The QR payloads were separately decoded using ZBar. Browser checks ran in 3D with a software graphics chip. Frame rate and controls still need a real phone.
 
 ## Credits
 

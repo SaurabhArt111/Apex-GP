@@ -10,6 +10,13 @@ export const colours=['#fc2629','#00cfff','#ffae13','#8058ff','#13e1ac','#fafafa
 export const fmt=t=>!t||!Number.isFinite(t)?'—:——.———':Math.floor(t/60)+':'+(Math.floor(t%60)+'').padStart(2,'0')+'.'+(Math.floor(t*1000%1000)+'').padStart(3,'0');
 export const gears=[0,88,125,157,191,228,266,303,352];
 export const rpm=c=>clamp(.39+.61*(c.v*3.6-gears[c.gear-1])/(gears[c.gear]-gears[c.gear-1]),.17,1);
+// The pit lane runs in front of the garages, on the right just before the line. Distances are measured from the line.
+export const PIT={from:-152,to:-3,lane:11.9,box:14.6,wall:18,hold:2.4,speed:22,start:-222,slots:12};
+// Neighbouring numbers get boxes far apart, so two crews are rarely busy side by side.
+export const boxAt=id=>-104+6.9*(id*5%PIT.slots);
+const ramp=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+// Where the wall stands on the garage side: it steps back to the garages along the pit lane.
+export const pitWall=s=>14.98+(PIT.wall-14.98)*Math.min(ramp(PIT.from,PIT.from+22,s),1-ramp(-16,3,s));
 export function buildTrack(id){
  const data=circuits[id],curve=new CatmullRomCurve3(data.points.map(([x,z])=>new Vector3(x,0,z)),true);
  curve.arcLengthDivisions=5000;
@@ -45,7 +52,15 @@ export function buildTrack(id){
  };
  const xs=samples.map(p=>p.x),zs=samples.map(p=>p.z),left=Math.min(...xs),top=Math.min(...zs),w=Math.max(...xs)-left,h=Math.max(...zs)-top;
  const map=s=>{const p=near(s);return [(p.x-left)/w,(p.z-top)/h]};
- return {...data,look:looks[data.look],id,L,N,ds,at,samples,near,sample,index,map,w,h};
+ // How far off centre a car can get on each side: up to the wall, or to the tyres stacked in front of it.
+ const wallL=new Float32Array(N).fill(13.55),wallR=new Float32Array(N).fill(13.55),bends=corners({N,at,ds});
+ for(let i=0;i<N;i++){const s=i*ds>L/2?i*ds-L:i*ds;if(s>PIT.from-3&&s<6)wallR[i]=pitWall(s)-1.43}
+ for(const t of bends){const side=t.k<0?wallR:wallL;
+  for(let s=t.s-41;s<t.s+59;s+=ds){const i=index(s),z=i*ds>L/2?i*ds-L:i*ds;if(side===wallR&&z>PIT.from-3&&z<6)continue;side[i]=Math.min(side[i],mix(13.55,12.45,Math.min(ramp(t.s-41,t.s-27,s),1-ramp(t.s+45,t.s+59,s))))}}
+ const edge=(s,side)=>{const u=mod(s,L)/ds,i=Math.floor(u)%N,w=side<0?wallL:wallR;return mix(w[i],w[(i+1)%N],u-Math.floor(u))};
+ // Tarmac beside the road: only the pit lane.
+ const paved=(s,d)=>{const z=mod(s+L/2,L)-L/2;return d>9.35&&z>PIT.from&&z<0};
+ return {...data,look:looks[data.look],id,L,N,ds,at,samples,near,sample,index,map,w,h,edge,paved,bends};
 }
 // Standing water: fixed patches [distance, offset, half length, half width]. The road shader, spray and ripples all read this list.
 export function puddles(track){
@@ -60,7 +75,7 @@ export function puddles(track){
 // A circuit is only calculated when something asks for its road, so the menu opens at once with any number of circuits.
 export const tracks=circuits.map((c,id)=>{
  const t={...c,look:looks[c.look],id};
- for(const k of ['L','N','ds','at','samples','near','sample','index','map','w','h'])Object.defineProperty(t,k,{configurable:true,enumerable:true,get(){const full=buildTrack(id);for(const q of ['L','N','ds','at','samples','near','sample','index','map','w','h'])Object.defineProperty(t,q,{value:full[q],enumerable:true,configurable:true});return full[k]}});
+ for(const k of ['L','N','ds','at','samples','near','sample','index','map','w','h','edge','paved','bends'])Object.defineProperty(t,k,{configurable:true,enumerable:true,get(){const full=buildTrack(id);for(const q of ['L','N','ds','at','samples','near','sample','index','map','w','h','edge','paved','bends'])Object.defineProperty(t,q,{value:full[q],enumerable:true,configurable:true});return full[k]}});
  return t;
 });
 // Numbered corners, found from curvature: one entry at the apex of each bend.
@@ -92,7 +107,7 @@ export class Race{
      let human=i<this.players, ai=i-this.players, slot=human?grid+i:ai>=grid?ai+this.players:ai;
      const d=this.trial?0:slot%2?-3:3,s=this.trial?0:-slot*8-4;
      let car={id:i,human,s,d,v:0,yaw:0,steer:0,gear:1,energy:100,boost:false,brake:0,gas:0,slip:0,flash:0,hit:0,
-      times:[],splits:[],topSpeed:0,speeds:[],rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera,
+      times:[],splits:[],topSpeed:0,speeds:[],rank:slot+1,lap:0,lapStart:0,best:Infinity,last:0,finish:0,split:0,cam:cfg.camera===3?5:cfg.camera,
       name:human?drivers[i].name:aiNames[ai],car:human?drivers[i].car??0:mod(ai*3+1,CARS.length),paint:human?drivers[i].paint??0:0,color:human?drivers[i].color:CARS[mod(ai*3+1,CARS.length)].color,num:human?drivers[i].num:[41,12,86,3,56,23,17,63,91,32,18][ai],
       reflex:.13+.36*mod(slot*3.147,1),pace:(1-(cfg.skill===3?.006:.013)*slot)*[.76,.92,1.06,1.37][cfg.skill],lane:0,shift:0,back:false,prompt:'',promptTime:0};
      if(cfg.field){
@@ -128,6 +143,7 @@ export class Race{
   c.v=Math.min(c.v,16);c.yaw=c.steer=0;c.gear=1;c.hit=.8;c.soft=2;c.prev=null;c.jump=(c.jump||0)+1;
   c.prompt='Back on track';c.promptTime=1;
  }
+ keep(c,d){const w=this.track.edge(c.s,Math.sign(d));return clamp(d,-w,w)}
  delta(s){const L=this.track.L;return mod(s+L/2,L)-L/2}
  ai(c,p,dt){
    let target=p.line*.68,pace=p.limit*c.pace*Math.sqrt(c.k.grip);
@@ -166,38 +182,45 @@ export class Race{
    c.yaw=mix(c.yaw,yaw,Math.min(1,dt*5.1));
    return {gas:clamp((pace-c.v)*.47,0,1)*Math.min(1,c.pace+.09),brake:clamp((c.v-pace)*.25,0,1),steer:p.k*50};
  }
- // Shortened automatic pit lane on the outside strip before the line.
- // Time and distance stay continuous, including split-screen and AI traffic.
+ // The pit stop drives itself: brake for the lane, 80 km/h past the garages, stop, tyres, and out again.
+ // Speed and position never jump, so it reads the same in replays, split screen and online.
  pitStep(c,dt){
-   const mark=c.boxLap*this.track.L,enter=mark-222;
+   const T=this.track,mark=c.boxLap*T.L,z=c.s-mark;
    if(!c.pit){
-     c.tyre=clamp(1-Math.max(0,c.s/this.track.L-(c.served?c.boxLap:0))/(this.laps*.88),.08,1);
-     if(c.served||c.s<enter)return false;
-     c.pit={s:c.s,d:c.d,t:0};
+     // The second set is a harder tyre: it lasts longer.
+     c.tyre=clamp(1-Math.max(0,c.s/T.L-(c.served?c.boxLap:0))/(this.laps*(c.served?1.15:.88)),.08,1);
+     if(c.served||z<PIT.start)return false;
+     c.pit={t:0,hold:0,d:c.d};
    }
-   const a=c.pit,old=c.s,t=a.t+=dt,box=mark-109+4.6*c.id;
-   const smooth=x=>x*x*(3-2*x);
-   const side=11.45,hold=5,leave=7.4,exit=12.4;
-   c.soft=1.5;c.brake=+(t<leave);c.gas=+(t>=leave);c.gear=1;c.shift=0;
-   c.yaw=c.steer=c.slip=c.scrape=0;c.boost=c.back=false;c.hit=c.flash=0;
-   if(t<hold){
-     const u=t/hold;c.s=mix(a.s,box,1-(1-u)**1.6);c.d=mix(a.d,side,smooth(Math.min(1,u*1.6)));
-   }else if(t<leave){c.s=box;c.d=side}
-   else{
-     if(!c.served)c.tyre=1;
-     c.served=true;
-     const u=Math.min(1,(t-leave)/(exit-leave));c.s=mix(box,mark-18,u**1.65);
-     c.d=mix(side,4.4,smooth(Math.max(0,(u-.38)/.62)));
-     if(t>=exit){c.pit=null;c.aim=c.d;c.prompt='Fresh tyres';c.promptTime=1.6}
+   const a=c.pit,box=boxAt(c.id),left=box-z;a.t+=dt;
+   c.soft=.6;c.steer=c.slip=c.scrape=c.shift=0;c.boost=c.back=c.draft=false;c.hit=c.flash=0;c.stuck=0;c.promptTime=Math.max(0,c.promptTime-dt);
+   if(!c.served&&left<.06){
+     c.s=mark+box;c.v=0;c.yaw=0;c.brake=1;c.gas=0;c.gear=1;a.hold+=dt;
+     if(a.hold>=PIT.hold){a.hold=PIT.hold;c.served=true;c.tyre=1;c.prompt='Fresh tyres';c.promptTime=1.4}
+     return true;
    }
-   c.v=clamp((c.s-old)/dt,0,45);c.gear=c.v>29?3:c.v>16?2:1;
+   // Fast enough for the road here, slow enough for the lane, and able to stop at the box.
+   let want=Math.min(T.sample(c.s).limit*.92,Math.sqrt(PIT.speed**2+2*31*Math.max(0,PIT.from+4-z)));
+   if(!c.served)want=Math.min(want,Math.sqrt(2*11*Math.max(0,left))+.25);
+   const was=c.v;c.v=c.v>want?Math.max(want,c.v-46*dt):Math.min(want,c.v+(c.served?11:9)*dt);
+   c.brake=c.v<was-1e-4?clamp((was-c.v)/dt/32,.15,1):0;c.gas=c.v>was?1:0;
+   c.gear=clamp(gears.findIndex(g=>g>c.v*3.6),1,8);
+   const side=z=>{
+     const lane=mix(mix(a.d,6.2,ramp(PIT.start,PIT.from-6,z)),PIT.lane,ramp(PIT.from-4,PIT.from+30,z)),out=Math.max(box+3,-36);
+     const wide=lane+(PIT.box-PIT.lane)*ramp(box-24,box-8,z)*(1-ramp(box+2,box+17,z));
+     return mix(wide,5.2,z>box?ramp(out,PIT.to,z):0);
+   };
+   const p=T.sample(c.s),step=c.v*dt/clamp(1-c.d*p.k,.5,1.3),d=side(z+step);
+   c.yaw=c.v>.5?clamp(Math.atan2(d-c.d,Math.max(1e-6,c.v*dt)),-.4,.4):0;c.d=d;c.s+=step;c.steer=clamp(c.yaw*1.5,-1,1);
+   if(c.served&&z>=PIT.to-.5){c.pit=null;c.aim=c.d;c.yaw=0;c.soft=1}
    return true;
  }
  drive(c,inp,dt){
    if(c.boxLap&&this.pitStep(c,dt))return;
    c.soft=Math.max(0,(c.soft||0)-dt);
    const T=this.track,K=c.k,p=T.sample(c.s),pilot=c.human&&!c.finish;
-   const off=Math.abs(c.d)>9.35,kerb=Math.abs(c.d)>7.7&&!off;
+   // Driving down the pit lane by yourself is allowed, at the pit lane speed limit.
+   const paved=T.paved(c.s,c.d),off=Math.abs(c.d)>9.35&&!paved,kerb=Math.abs(c.d)>7.7&&!off;
    const drive=pilot?inp:this.ai(c,p,dt);
    let {gas,brake,steer}=drive;
    c.back=pilot&&drive.back;
@@ -239,19 +262,24 @@ export class Race{
    let motor=(1-.074*(1-c.tyre))*(13.6-.062*c.v/K.top)*K.power*(c.shift>0?.25:1)*(off?.43:1)*(c.gear>1&&c.v*3.6<gears[c.gear-1]-12?.44:1);
    if(c.v*3.6>=gears[c.gear]+1&&c.gear<8){motor=0;draft=false;c.boost=false}
    const drag=.6+.0009*c.v*c.v/(K.top*K.top)+(off?c.v*.49:0)+(kerb?1.5:0)+c.slip*7;
+   if(paved)c.v=Math.max(Math.min(c.v,PIT.speed),c.v-30*dt);
    c.v=clamp(c.v+dt*(c.gas*motor+(c.boost?4.9:0)+(draft?2:0)-brake*(off?15:30+.0011*c.v*c.v)*K.brake-drag-9.8*p.dy),0,99);
    c.d+=Math.sin(c.yaw)*c.v*dt;
    c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23);
    c.scrape=0;
    // Pushing against something without getting anywhere: slip through it after a moment instead of standing there.
    c.stuck=c.v<4&&c.gas>.3&&this.t>3?(c.stuck||0)+dt:0;if(c.stuck>1.1){c.soft=2.2;c.stuck=0}
-   if(Math.abs(c.d)>13.55){
+   const wall=T.edge(c.s,Math.sign(c.d));
+   if(Math.abs(c.d)>wall){
     const q=Math.sign(c.d),into=Math.max(0,q*Math.sin(c.yaw)*c.v);
-    c.d=q*13.55;c.yaw=-q*Math.min(.045,.012+Math.abs(c.yaw)*.12);
-    // Slide along the wall and lose speed, without being thrown back across the road.
-    c.v=Math.max(0,c.v-into*.8-dt*9);c.scrape=1;
+    // A wall that comes closer (the tyres before a corner) eases the car out instead of moving it in one step.
+    c.d=q*Math.max(wall,Math.abs(c.d)-dt*(2+c.v*.25));c.yaw=-q*Math.min(.045,.012+Math.abs(c.yaw)*.12);
+    // Slide along the wall and lose speed, without being thrown back across the road. At walking pace it no longer holds the car.
+    c.v=Math.max(0,c.v-into*.8-dt*Math.min(9,.4+c.v*.3));c.scrape=1;
     if(into>2.5&&c.hit<=0){c.flash=.22;c.hit=.55;c.knock=Math.min(1,into/16)}
    }
+   // Crawling beside the road with the gas on: put the car back on it.
+   if(pilot){c.mired=(off||c.scrape)&&c.v<6&&c.gas>.3&&this.t>3?(c.mired||0)+dt:0;if(c.mired>2.6&&!this.trial){c.mired=0;this.reset(c)}}
    // Exact crossing times within a physics step, independent of HUD refresh.
    const timeAt=mark=>{
      const start=c.prev?.s??c.s;
@@ -295,7 +323,7 @@ export class Race{
   const e=c.err||(c.err={s:0,d:0,yaw:0}),k=1-Math.exp(-dt*9),p=this.track.sample(c.s);
   const correction=clamp(e.s*k,-20*dt,20*dt);
   c.s+=c.v*Math.cos(c.yaw)*dt/clamp(1-c.d*p.k,.78,1.23)+correction;
-  c.d=clamp(c.d+Math.sin(c.yaw)*c.v*dt*(c.quiet<.25?1:0)+e.d*k,-13.55,13.55);
+  c.d=c.pit?clamp(c.d+Math.sin(c.yaw)*c.v*dt*(c.quiet<.25?1:0)+e.d*k,-13.55,16.6):this.keep(c,c.d+Math.sin(c.yaw)*c.v*dt*(c.quiet<.25?1:0)+e.d*k);
   c.yaw+=(e.yaw||0)*k;e.s-=correction;e.d*=1-k;e.yaw=(e.yaw||0)*(1-k);
  }
  step(dt,inputs){
@@ -311,7 +339,7 @@ export class Race{
   const LEN=5.05,WID=2.06;
   for(let i=0;i<this.cars.length;i++)for(let j=i+1;j<this.cars.length;j++){
     const a=this.cars[i],b=this.cars[j];
-    if(a.gone||b.gone||a.soft>0||b.soft>0||a.quiet>.9||b.quiet>.9)continue;
+    if(a.gone||b.gone||a.pit||b.pit||a.soft>0||b.soft>0||a.quiet>.9||b.quiet>.9)continue;
     const ds=this.delta(b.s-a.s),dd=b.d-a.d,px=LEN-Math.abs(ds),py=WID-Math.abs(dd);
     if(px<=0||py<=0)continue;
     // Another player's car is only ever moved by its owner; each side takes its own half of the push.
@@ -328,8 +356,8 @@ export class Race{
       }
     }else{
       const q=Math.sign(dd||1),push=py*Math.min(1,dt*7)*.5,va=Math.sin(a.yaw)*a.v,vb=Math.sin(b.yaw)*b.v,closing=q*(va-vb);
-      if(am)a.d=clamp(a.d-q*push,-13.55,13.55);
-      if(bm)b.d=clamp(b.d+q*push,-13.55,13.55);
+      if(am)a.d=this.keep(a,a.d-q*push);
+      if(bm)b.d=this.keep(b,b.d+q*push);
       if(closing>0){
         if(am){a.yaw-=q*closing*.4/Math.max(16,a.v);a.v=Math.max(0,a.v-closing*.06)}
         if(bm){b.yaw+=q*closing*.4/Math.max(16,b.v);b.v=Math.max(0,b.v-closing*.06)}
@@ -337,6 +365,7 @@ export class Race{
       }
     }
   }
+  for(const c of this.cars){c.hold=c.pit?.hold||0;c.inpit=c.pit?1:0;c.fresh=c.served?1:0}
   this.sort();
   let c=this.humans[0];
   if(this.trial&&!c.finish&&this.recording.length<=Math.floor((this.t-c.lapStart)*10)){

@@ -1,0 +1,40 @@
+/* Version 8.1: full 3D car view, welcome, pit timer, tyre letters, name tags */
+.open3d{display:inline-flex;align-items:center;gap:.6em;margin:.7em auto 0;padding:.6em 1.2em;border:1px solid #ffffff3d;border-radius:.4em;background:#12272dd9;font-weight:700}.open3d.active{outline:2px solid #fff}.open3d svg{width:1.15em}
+body[data-page=view] #header,body[data-page=view] #footer{display:none}
+body[data-page=view] #screen{position:fixed;inset:0;padding:0;overflow:hidden;display:block}
+.viewer{position:absolute;inset:0;background:#061215;overflow:hidden;animation:none!important}
+.viewer .stage{position:absolute;inset:0;height:100%!important;width:100%;cursor:grab;touch-action:none}.viewer .stage:active{cursor:grabbing}
+.viewer button{background:#0c2026d9;border:1px solid #ffffff2b;border-radius:.45em;color:#fff;font-weight:700;min-height:2.7em;padding:.45em .95em;display:inline-flex;align-items:center;justify-content:center;gap:.5em}
+.viewer button svg{width:1.15em;height:1.15em;flex:none}.viewer button.active{outline:2px solid #fff;outline-offset:1px}.viewer button.chosen,.viewer [aria-pressed=true]{border-color:var(--red);background:#f4600c38}
+.vtop,.vname,.vbar,.vtip{position:absolute;transition:opacity .25s}
+.vtop{left:max(16px,var(--sl));right:max(16px,var(--sr));top:max(12px,var(--st));display:flex;gap:.6em}.vtop span{flex:1}
+.vname{left:50%;top:max(12px,var(--st));transform:translateX(-50%);display:flex;align-items:center;gap:1em;text-align:center;pointer-events:none}.vname button{pointer-events:auto;min-width:2.8em;padding:.4em}
+.vname div{min-width:min(17em,38vw)}.vname h1{font-size:1.65em;margin:0;line-height:1.05}.vname p{margin:.2em 0 0;color:#a9c2c6;font-size:.92em}
+.vbar{left:0;right:0;bottom:max(14px,var(--sb));display:grid;justify-items:center;gap:.6em;pointer-events:none}.vbar button{pointer-events:auto}
+.vviews{display:flex;flex-wrap:wrap;justify-content:center;gap:.4em}
+.vbar .swatches{display:flex;gap:.35em;margin:0;width:min(34em,88vw)}.vbar .swatch{min-height:2.1em;padding:0 .3em;flex:1}.vbar .swatch.team{flex:1.8}.vbar .swatch.chosen{outline:2px solid #fff;outline-offset:2px}
+.vtip{left:0;right:0;bottom:calc(max(14px,var(--sb)) + 7.4em);text-align:center;color:#8fb0b5;font-size:.86em;margin:0;pointer-events:none}
+.viewer.bare .vtop,.viewer.bare .vname,.viewer.bare .vbar,.viewer.bare .vtip{opacity:0;visibility:hidden}
+@media(max-height:480px) and (orientation:landscape){.vtip{display:none}.vname h1{font-size:1.2em}.vname p{display:none}.vname div{min-width:12em}.vbar{grid-template-columns:auto minmax(0,19em);justify-content:center;align-items:center;gap:.8em}.vviews{flex-wrap:nowrap;gap:.25em}.vviews button{padding:.35em .6em;min-height:2.5em;font-size:.92em;white-space:nowrap}.vbar .swatches{width:100%;gap:.2em}.vtop button{min-height:2.5em}}
+@media(orientation:portrait) and (max-width:900px){.vname{top:calc(max(12px,var(--st)) + 4em);width:92vw;justify-content:space-between}.vviews{width:94vw}.vtip{bottom:calc(max(14px,var(--sb)) + 11em)}}
+@media(orientation:portrait) and (max-width:900px){body[data-page=garage] .open3d{margin-top:.35em;padding:.4em 1em}}
+@media(max-height:480px) and (orientation:landscape){.open3d{margin-top:.3em;padding:.4em 1em}.side #showcar{height:44vh}}
+/* Welcome */
+dialog.welcome{margin:auto;border:1px solid #ffffff2e;border-top:4px solid var(--red);border-radius:16px;background:#0a1c21;color:#fff;padding:clamp(12px,3.4vh,30px) clamp(18px,4vw,36px);width:min(92vw,460px);max-height:96dvh;font:500 17px/1.4 Barlow,Arial}
+dialog.welcome::backdrop{background:#02080ad9}.welcome form{display:grid;gap:.75em}.welcome img{height:34px;justify-self:start}.welcome h2{margin:0;font:italic 900 clamp(20px,6vh,30px)/1.05 Exo,Arial;text-transform:uppercase}
+.welcome label{font-weight:700}.welcome input{font:700 22px Barlow,Arial;color:#fff;background:#ffffff14;border:0;border-bottom:3px solid var(--red);border-radius:8px 8px 0 0;padding:.5em .6em;width:100%;box-sizing:border-box;outline:0}.welcome input::placeholder{color:#ffffff52}.welcome input:focus{background:#ffffff21}.welcome input.need{background:#f4600c3d}
+.welcome p{margin:0;color:#a9c2c6;font-size:.9em}.welcome form div{display:grid;grid-template-columns:1fr 2fr;gap:.6em}.welcome button{min-height:50px;border-radius:9px;font:800 17px Barlow,Arial;color:#fff}.welcome .later{background:#ffffff14}.welcome .go{background:var(--red)}.welcome button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(max-height:480px){dialog.welcome{margin-top:4px;width:min(94vw,640px);padding:10px 20px}.welcome img,.welcome p{display:none}.welcome form{gap:.4em}.welcome button{min-height:42px}.welcome input{padding:.3em .6em}}
+/* Race display */
+.entry .ty{display:inline-grid;place-items:center;width:1.45em;height:1.45em;margin-right:.45em;border-radius:50%;border:2px solid #ff3b3b;font:800 .68em/1 Barlow,Arial;color:#fff;background:#0b0e14;vertical-align:.08em}.entry .ty.m{border-color:#ffd23d}
+.tag.ai{font-size:.78em;padding:.1em .45em;border-bottom-width:2px;background:#0a0e16a8;letter-spacing:.04em}
+.viewer:has([data-key=cockpit].chosen) .vtip{display:none}
+.pittime{position:absolute;left:50%;bottom:11%;transform:translateX(-50%);min-width:9em;padding:.4em 1.3em .55em;background:#041419e0;color:#fff;border:1px solid #ffffff30;border-radius:.55em;text-align:center;z-index:4}.pittime[hidden]{display:none}
+.pittime small{color:#ff974d;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.pittime strong{display:block;font:italic 800 1.9em/1.1 Exo,sans-serif}.split .pittime{bottom:16%}
+@media(max-aspect-ratio:1/1){.pittime{bottom:42%}}
+/* Back button: same place on every page */
+#goback{display:inline-flex;align-items:center;gap:.5em;flex:none;margin-right:1.3em;min-height:44px;padding:0 1.15em 0 .85em;border:1px solid #ffffff3d;border-radius:.45em;background:#12272de0;color:#fff;font:700 16px Barlow,Arial}#goback[hidden]{display:none}
+#goback svg{width:18px;height:18px;flex:none}#goback:hover{border-color:#fb9457;background:#1b3a42}#goback:active{background:var(--red)}#goback:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#header .brand{margin-right:auto}
+@media(pointer:coarse){#footer .hint[data-do=back]{display:none}}
+@media(orientation:portrait) and (max-width:700px){#goback{width:44px;padding:0;justify-content:center;margin-right:10px}#goback span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}body.inner #header .brand img{display:none}}

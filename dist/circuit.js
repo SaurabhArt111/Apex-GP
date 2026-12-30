@@ -1,7 +1,7 @@
 // Builds each circuit from numbers: terrain, road, kerbs, barriers, stands, buildings, trees and grass.
 import * as T from './lib/three.js';
 import {circuitBoard} from './gantry.js';
-import {clamp,mix,corners} from './simulation.js';
+import {clamp,mix,corners,PIT,boxAt,pitWall} from './simulation.js';
 import {roadMaterial,groundMaterial,leafMaterial,waterMaterial,patch} from './fx.js';
 
 const PI=Math.PI,TAU=PI*2;
@@ -234,7 +234,10 @@ export function buildCircuit(track,light=false){
   c.clearRect(0,0,w,h);c.strokeStyle='#a3abb59c';c.lineWidth=2.2;for(let j=-256;j<512;j+=16){c.beginPath();c.moveTo(j,0);c.lineTo(j+256,256);c.moveTo(j+256,0);c.lineTo(j,256);c.stroke()}c.fillStyle='#9da5af';c.fillRect(0,0,w,5);c.fillRect(0,124,w,4)})}),{order:3});
  const ads=[['APEX  GP','#c4141f','#fff'],['VELOCITY','#0f1626','#fff'],['NOVA','#0f3f8c','#fff'],['ORBIT','#f0efe9','#14161c'],['APEX  GP','#101218','#ff3a40'],['LUMEN','#f2b01c','#14161c']].map(a=>new Batch(std({roughness:.55,map:label(...a)}),{cast:true}));
  const crowd=new Batch(std({map:crowdTexture(),alphaTest:.4,roughness:.9}),{});
- const everything=[solid,flat,verge,glass,lamp,fence,crowd,...ads];
+ const tarmac=new Batch(rough),lines=new Batch(std({roughness:.6,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
+ // Distance from the line, and whether this bit of the right-hand side belongs to the pit lane.
+ const fromLine=i=>{const s=(((i%N)+N)%N)*ds;return s>L/2?s-L:s},inPit=(i,q)=>{const z=fromLine(i);return q>0&&z>=PIT.from&&z<3};
+ const everything=[tarmac,lines,solid,flat,verge,glass,lamp,fence,crowd,...ads];
  const p=(s,d,h=0)=>{const v=sample(s,d);v.y+=h;return v};
  const span=(b,s0,s1,d,e,h,k,col,us=1,vs=1,v0=0)=>b.quad(p(s0,d,h),p(s0,e,k),p(s1,e,k),p(s1,d,h),col,0,v0,us,vs+v0);
  const wall=(b,s0,s1,d,h,k,col,rep=1,off=0)=>b.quad(p(s0,d,h),p(s1,d,h),p(s1,d,k),p(s0,d,k),col,off,0,off+rep,1);
@@ -253,6 +256,15 @@ export function buildCircuit(track,light=false){
    const strip=(d0,d1,h0,h1)=>verge.quad(p(a,out(d0,r0),h0),p(a,out(d1,r0),h1),p(b,out(d1,r1),h1),p(b,out(d0,r1),h0));
    verge.quad(p(a,q*9.4,-.02),p(a,q*15,-.03),p(b,q*15,-.03),p(b,q*9.4,-.02));strip(15,20,-.03,-.1);strip(20,28,-.1,-2.1);
    // Barrier: concrete with sponsor boards, a rail on top, then the catch fence
+   if(inPit(i,q)){
+    // Pit lane: open tarmac up to the garages, with an angled wall at both ends
+    const z=fromLine(i),w0=pitWall(z)-14.98,w1=pitWall(z+ds)-14.98,e0=15+w0,e1=15+w1;
+    tarmac.quad(p(a,9.4,-.012),p(a,e0+.05,-.012),p(b,e1+.05,-.012),p(b,9.4,-.012),'#4b4e53');
+    lines.quad(p(a,9.62,-.006),p(a,9.8,-.006),p(b,9.8,-.006),p(b,9.62,-.006),'#e9e9e4');
+    if(z>PIT.from+20&&z<-20&&i%2)lines.quad(p(a,13.02,-.006),p(a,13.12,-.006),p(b,13.12,-.006),p(b,13.02,-.006),'#d8b23a');
+    if(w0<2.95||w1<2.95){solid.quad(p(a,14.98+w0,-.1),p(b,14.98+w1,-.1),p(b,14.98+w1,1.05),p(a,14.98+w0,1.05),i%2?'#b3141c':'#dcdcd6');solid.quad(p(a,14.98+w0,1.05),p(b,14.98+w1,1.05),p(b,15.5+w1,1.05),p(a,15.5+w0,1.05),'#b9bcbe')}
+    continue;
+   }
    const ad=Math.floor((i+(q<0?0:23))/46),has=(i+(q<0?0:23))%46<34;
    if(has)wall(ads[(ad*5+(q<0?0:2))%ads.length],a,b,q*14.98,0,1.05,'#fff',-q*.5,-i*.5*q);
    else wall(solid,a,b,q*14.98,-.1,1.05,i%8<4?'#dad9d3':K.wall);
@@ -300,6 +312,15 @@ export function buildCircuit(track,light=false){
   wall(glass,a,b,18.6,4.3,7.1,K.glass);wall(solid,a,a+.14,18.5,4.3,7.1,'#dcdcd8');span(solid,a,b,18,18.6,4.3,4.3,'#a9abab');
   wall(solid,a,b,17.6,7.1,7.9,'#ecece8');span(solid,a,b,17.6,27,7.9,7.9,'#8f9294');span(solid,a,b,17.6,18.6,7.1,7.1,'#c4c5c4');wall(solid,a,b,27,-3,7.9,'#b7b8b6');
  }
+ // Pit boxes: painted bays, numbers of the lane, and an arm with air lines and lights over each car
+ for(let id=0;id<PIT.slots;id++){
+  const s=boxAt(id);for(const o of everything)o.at=Math.floor(((s/ds+N)%N)/CH);
+  const bar=(s0,s1,d0,d1,col='#eeeeea')=>lines.quad(p(s0,d0,-.004),p(s0,d1,-.004),p(s1,d1,-.004),p(s1,d0,-.004),col);
+  bar(s-3.05,s-2.93,13.2,16);bar(s+2.93,s+3.05,13.2,16);bar(s-3.05,s-1.9,13.2,13.32);bar(s+1.9,s+3.05,13.2,13.32);bar(s-3.05,s-1.9,15.88,16);bar(s+1.9,s+3.05,15.88,16);
+  if(!room(s,1))continue;
+  const f=sample(s),ax={x:f.tx,z:f.tz},az={x:-f.tz,z:f.tx};
+  for(const u of [-1.55,1.75]){solid.box(p(s+u,15.4,3.02),ax,0,az,.16,.14,5.4,'#dfe2e5');solid.box(p(s+u,13.6,2.86),ax,0,az,.24,.16,.9,'#2b2f36');lamp.quad(p(s+u-.08,13.25,2.855),p(s+u+.08,13.25,2.855),p(s+u+.08,13.95,2.855),p(s+u-.08,13.95,2.855),'#fff')}
+ }
  for(const s of [-46*ds,56*ds]){if(!room(s,1))continue;solid.at=Math.floor((s/ds+N)%N/CH);solid.quad(p(s,18,-2),p(s,27,-2),p(s,27,7.9),p(s,18,7.9),'#c4c5c4')}
  // --- Feather flags on the way to the first corner, and by the stands
  for(const [from,to,q] of [[58,92,1],[Math.round(N*.27)-10,Math.round(N*.27)-2,1],[Math.round(N*.58)-10,Math.round(N*.58)-2,-1]])for(let i=from;i<to;i+=4){
@@ -329,7 +350,7 @@ export function buildCircuit(track,light=false){
  const tyres=[];
  for(const t of corners(track)){
   const q=t.k<0?1:-1;
-  for(let s=t.s-26;s<t.s+44;s+=.68)for(let r=0;r<2;r++)for(let h=0;h<3;h++){const v=p(s+(r?.34:0),q*(14.62-r*.62),h*.27);tyres.push({x:v.x,y:v.y,z:v.z,s:1,c:h===2?(Math.floor(s/5.4)%2?'#b3141c':'#dcdcd6'):'#17181b'})}
+  for(let s=t.s-26;s<t.s+44;s+=.68)if(!inPit(Math.floor(s/ds),q)&&!inPit(Math.ceil(s/ds)+1,q))for(let r=0;r<2;r++)for(let h=0;h<3;h++){const v=p(s+(r?.34:0),q*(14.62-r*.62),h*.27);tyres.push({x:v.x,y:v.y,z:v.z,s:1,c:h===2?(Math.floor(s/5.4)%2?'#b3141c':'#dcdcd6'):'#17181b'})}
  }
  {
   const g=new T.LatheGeometry([[.16,.02],[.3,0],[.34,.05],[.34,.22],[.3,.27],[.16,.25],[.16,.02]].map(v=>new T.Vector2(...v)),10);
@@ -351,7 +372,7 @@ export function buildCircuit(track,light=false){
  for(let k=0;k<K.wild*(light?.35:1);k++){const x=mix(land.box.x0-120,land.box.x1+200,rand()),z=mix(land.box.z0-200,land.box.z1+200,rand());if(noise(x*.012+4,z*.012)<.45)continue;add(x,z,rand()*kinds.length|0,1.2+rand()*.8)}
  const bark=std({color:K.bark,roughness:.95,side:T.FrontSide}),leaves={};
  kinds.forEach((k,j)=>{
-  const t={round:0,blossom:1,pine:2,cypress:2,palm:3}[k],m=leaves[k]||=leafMaterial(leafTexture(t),k==='blossom'?'1.15,.95,.98':k==='palm'?'.7,.72,.3':'.68,.74,.26',k==='palm'?.035:k==='cypress'?.008:.022);
+  const t={round:0,blossom:1,pine:2,cypress:2,palm:3}[k],m=leaves[k]||=leafMaterial(leafTexture(t),k==='blossom'?'1.15,.95,.98':k==='palm'?'.7,.72,.3':'.68,.74,.26',k==='palm'?.035:k==='cypress'?.008:.022,K.night?.012:.075);
   if(k==='cypress')m.color.set('#a9b88c');
   scatter(detail,forms[j].wood,bark,places[j],150,{cast:true,reach:330,small:true});scatter(detail,forms[j].leaf,m,places[j],150,{cast:true,reach:900});
  });
@@ -359,11 +380,11 @@ export function buildCircuit(track,light=false){
  {
   const blades=texture(256,128,(c,w,h)=>{c.clearRect(0,0,w,h);seed=33;for(let i=0;i<150;i++){const x=rand()*w,l=46+rand()*74,b=(rand()-.5)*30;c.strokeStyle=K.grass[rand()*K.grass.length|0];c.lineWidth=2+rand()*2.4;c.beginPath();c.moveTo(x,h);c.quadraticCurveTo(x+b*.2,h-l*.6,x+b,h-l);c.stroke()}},false);
   const g=cards([0,1.05,2.1].map(a=>[[0,.17,0],[Math.cos(a)*.34,0,Math.sin(a)*.34],[0,.2,0],[0,1,0]])),tufts=[];
-  for(let s=0;s<L;s+=dry?1.4:light?1.1:.42)for(const q of [-1,1]){
-   if(dry&&rand()<.5)continue;const d=q*(9.9+rand()**1.3*4.6),v=sample(s+rand()*.5,d),k=noise(v.x*.13,v.z*.13);if(k<.16)continue;
-   const f=K.tuft+rand()*.22;tufts.push({x:v.x,y:v.y-.05,z:v.z,s:.34+k*.52,r:rand()*TAU,c:new T.Color(f,f,f*.9)});
+  for(let s=0;s<L;s+=dry?1.2:light?.62:.3)for(const q of [-1,1]){
+   if(dry&&rand()<.5)continue;const d=q*(14.6-rand()**1.5*4.4);if(inPit(Math.floor(s/ds),q)){rand();continue}const v=sample(s+rand()*.5,d),k=noise(v.x*.13,v.z*.13);if(k<.16)continue;
+   const f=K.tuft+.12+rand()*.2;tufts.push({x:v.x,y:v.y-.05,z:v.z,s:.2+k*.34,r:rand()*TAU,c:new T.Color(f,f,f*.9)});
   }
-  scatter(detail,g,leafMaterial(blades,'.55,.6,.2',.1),tufts,46,{reach:95,small:true});
+  scatter(detail,g,leafMaterial(blades,'.55,.6,.2',.1,K.night?.02:.2),tufts,46,{reach:95,small:true});
  }
  // --- Buildings in the landscape: houses with tiled roofs, city towers with lit windows, or a mix of both
  const block=(tall,want)=>{

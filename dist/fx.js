@@ -117,8 +117,9 @@ export function carDecal(map,glow=0){
 export function carLight(colour){return patch(new T.MeshBasicMaterial({color:colour}),'light',s=>put(s,'fragmentShader','dithering_fragment',SHARP))}
 
 // ---- Leaves and grass: thin things let the sun through.
-export function leafMaterial(map,tint,sway=.05){
- const m=new T.MeshLambertMaterial({map,alphaTest:.42,side:T.DoubleSide});
+export function leafMaterial(map,tint,sway=.05,lift=.1){
+ // Leaves in the shade still catch light from the sky.
+ const m=new T.MeshLambertMaterial({map,alphaTest:.42,side:T.DoubleSide,emissive:'#fff',emissiveMap:map,emissiveIntensity:lift});
  return patch(m,'leaf'+sway+tint,s=>{
   s.uniforms.uLeaf=on.leaves;
   put(s,'vertexShader','common','uniform float uTime;');

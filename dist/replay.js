@@ -1,6 +1,6 @@
 // A bounded circular buffer, sampled from simulation time, independently of display fps.
 import {clamp,mix,mod,colours} from './simulation.js';
-const fields=['s','d','v','yaw','steer','gas','brake','energy','slip','flash','gear','boost','jump','rank','soft','scrape'];
+const fields=['s','d','v','yaw','steer','gas','brake','energy','slip','flash','gear','boost','jump','rank','soft','scrape','hold','inpit','fresh'];
 const freq=20, capacity=90*freq+1;
 export class ReplayTape{
  constructor(race){
@@ -34,7 +34,7 @@ export class ReplayTape{
    const step=this.buffer[from+12]!==this.buffer[to+12];
    for(let j=0;j<fields.length;j++){
     const x=this.buffer[from++],y=this.buffer[to++];
-    c[fields[j]]=j>=10||step?x:mix(x,y,weight);
+    c[fields[j]]=j>=10&&fields[j]!=='hold'||step?x:mix(x,y,weight);
    }
    c.cam=camera;
   }
@@ -43,7 +43,7 @@ export class ReplayTape{
  }
 }
 
-const cams=['Chase','Cockpit','Nose','Flyby','Aerial'];
+const cams=['Chase','Cockpit','Nose','Flyby','Aerial','Onboard'];
 export class ReplayPlayer{
  constructor(tape,race,renderer,exit){
   this.tape=tape;this.race=race;this.copy=tape.create(race);this.renderer=renderer;this.exit=exit;
@@ -75,7 +75,7 @@ export class ReplayPlayer{
   }
   if(a==='play'){if(!this.play&&this.time>=this.tape.length-.001)this.seek(0);this.play=!this.play}
   if(a==='driver'){this.id=(this.id+1)%this.copy.cars.length;this.reset()}
-  if(a==='camera'){this.mode=(this.mode+1)%(this.renderer.fallback?3:5);this.reset()}
+  if(a==='camera'){this.mode=(this.mode+1)%(this.renderer.fallback?3:6);this.reset()}
   if(a==='speed'){this.rates=(this.rates+1)%4;this.speed=this.rate[this.rates]}
   if(a==='back'||a==='forward')this.seek(this.time+(a==='back'?-2:2));
   this.dirty=true;

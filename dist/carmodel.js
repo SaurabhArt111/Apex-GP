@@ -86,7 +86,7 @@ function findSpots(i){
 export function realCar(info,{hero=true,ghost=false}={}){
  const i=modelOf(info),id=meshId(i),model=fleet.cars[id],full=hero?heroes.get(i):null,part=n=>full?full.parts[n]:fleet.parts[id+'.'+n];hero=!!full;
  const G=new T.Group(),team=teamInk(info)||colours[info.color],pale=info.color===5,add=(g,m,parent=G)=>{const o=new T.Mesh(g,m);parent.add(o);return o};
- G.wheels=[];G.tail=model.box[5]-.22;
+ G.wheels=[];G.size=model.box;G.tail=model.box[5]-.22;
  // Driver position, measured from the seat belts of each car.
  const seat=model.belt?{y:model.belt[4]+.172,z:model.belt[5]-.184}:{y:.7,z:-.38},eye=G.eye={y:seat.y+.055,z:seat.z-.11};
  if(id==='hispania'){seat.y=.86;seat.z=-.05;eye.y=.9;eye.z=-.14}if(id==='mclaren'){eye.y=1.04;eye.z=-.35}
@@ -147,6 +147,8 @@ export function realCar(info,{hero=true,ghost=false}={}){
  const hidden=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide}),solid=carPart({color:'#fff',vertexColors:true,roughness:.38,metalness:.2}),far=add(farGeometry(info),hidden);
  far.castShadow=true;
  G.spare=[solid,hidden];G.far=on=>{if(G.isFar===on)return;G.isFar=on;far.material=on?solid:hidden;near.visible=!on};G.far(false);
+ // During a tyre change the wheels are off the car. Fresh tyres carry a yellow ring instead of a red one.
+ G.service=on=>{if(G.on!==on){G.on=on;for(const w of G.wheels)w.pivot.visible=!!on}};G.ring=yellow=>{if(G.yellow!==yellow){G.yellow=yellow;band.color.set(yellow?'#f3c22e':'#e8202c')}};
  G.cockpit=(on,c,race)=>{helmet.visible=!on;if(glass)glass.visible=!on;if(rim)rim.visible=on;if(strut)strut.visible=!on||!rim;if(on&&c&&G.dash)G.dash(c,race)};G.cockpit(false);
  G.updateWheels=(angle,distance)=>{
   const a=clampTurn(angle);turn+=(a-turn)*.3;if(rim)rim.rotation.z=-turn*1.25;

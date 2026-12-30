@@ -2,7 +2,7 @@
 //  - SocketLink talks to server/rooms.mjs (node start.mjs --lan, or any Node host).
 //  - ClaudeLink uses the live room of a shared Claude artifact, so no server is needed there.
 // Every player drives their own car, all share one race clock, and AI cars are driven by the host.
-import {clamp,circuits} from './simulation.js';
+import {PIT,clamp,circuits} from './simulation.js';
 import {CARS} from './cars.js';
 import {Relay,randomId} from './relay.js';
 
@@ -11,20 +11,20 @@ const int=(v,a,b,f)=>Number.isInteger(v)&&v>=a&&v<=b?v:f, pick=(v,list,f)=>list.
 export const cleanDriver=m=>({name:(String(m?.name||'').replace(/[\u0000-\u001f\u007f]/g,'').trim()||'Driver').slice(0,13),color:int(m?.color,0,7,0),num:int(m?.num,1,99,7),car:int(m?.car,0,CARS.length-1,0),paint:int(m?.paint,0,1,0)});
 export const cleanOptions=(m,o={track:0,laps:3,ai:5,skill:1,open:1})=>({track:int(m?.track,0,circuits.length-1,o.track),laps:pick(m?.laps,[1,2,3,5,7,9,10],o.laps),ai:pick(m?.ai,[0,3,5,7,9],o.ai),skill:int(m?.skill,0,3,o.skill),pits:int(m?.pits,0,1,o.pits??0),plan:int(m?.plan,-4,4,o.plan??0),guide:int(m?.guide,0,2,o.guide??1),open:int(m?.open,0,1,o.open)});
 // id, s, d, v, yaw, steer, gear, brake, boost, finish, lap, best, last, jump
-// Preview-only extension for pit clocks and migration of AI between hosts.
+// The last five values describe the pit stop and tyres, so another host can take over an AI car in the middle of a stop.
 const FIELDS=19;
 export const cleanCars=(cars,mayDrive)=>!Array.isArray(cars)?[]:cars.slice(0,MAX_CARS+8).filter(c=>Array.isArray(c)&&(c.length===14||c.length===FIELDS)&&c.every((v,i)=>i===11&&v===null||Number.isFinite(v))
-  &&Math.abs(c[2])<=13.6&&c[3]>=0&&c[3]<=100&&Math.abs(c[4])<=1&&Math.abs(c[1])<1e6&&mayDrive(c[0]));
+  &&Math.abs(c[2])<=16.7&&c[3]>=0&&c[3]<=100&&Math.abs(c[4])<=1&&Math.abs(c[1])<1e6&&mayDrive(c[0]));
 export const newCode=()=>Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
 export const fitAI=(opts,players)=>({...opts,ai:Math.min(opts.ai,MAX_CARS-players)});
 
 export function packState(race){
   const r=v=>Math.round(v*1000)/1000;
-  return {rt:r(race.t),cars:[...race.owned].map(id=>{const c=race.cars[id];return [id,r(c.s),r(c.d),r(c.v),r(c.yaw),r(c.steer),c.gear,r(c.brake),c.boost?1:0,r(c.finish),c.lap,Number.isFinite(c.best)?r(c.best):null,r(c.last),c.jump||0,r(c.pit?.t||0),r(c.pit?.s||0),r(c.pit?.d||0),+!!c.served,r(c.tyre??1)]})};
+  return {rt:r(race.t),cars:[...race.owned].map(id=>{const c=race.cars[id];return [id,r(c.s),r(c.d),r(c.v),r(c.yaw),r(c.steer),c.gear,r(c.brake),c.boost?1:0,r(c.finish),c.lap,Number.isFinite(c.best)?r(c.best):null,r(c.last),c.jump||0,r(c.pit?.t||0),r(c.pit?.hold||0),r(c.pit?.d||0),+!!c.served,r(c.tyre??1)]})};
 }
 // A report describes the past. Move it forward to the present using its own speed, then ease the car onto that point.
 export function applyState(race,{rt,cars}){
-  for(const [id,s,d,v,yaw,steer,gear,brake,boost,finish,lap,best,last,jump,pitTime,entryS,entryD,served,tyre] of cars){
+  for(const [id,s,d,v,yaw,steer,gear,brake,boost,finish,lap,best,last,jump,pitTime,held,entryD,served,tyre] of cars){
     const c=race.cars[id];if(!c||race.owned?.has(id))continue;
     if(c.seen!==undefined&&rt<=c.seen)continue;
     const gap=c.seen===undefined?0:rt-c.seen,age=clamp(race.t-rt,-.08,1.25);
@@ -36,14 +36,14 @@ export function applyState(race,{rt,cars}){
     if(!brake&&v>3&&raw>=0&&c.accel>0)c.accel=.74*c.accel+.26*Math.min(c.accel*1.45,canPull);
     c.seen=rt;c.lastV=v;c.quiet=0;c.away=false;
     const duration=c.accel<0?Math.min(age,-v/c.accel):age;
-    const p=race.track.sample(s),now=s+(v*duration+.5*c.accel*duration*duration)*Math.cos(yaw)/clamp(1-d*p.k,.78,1.23),side=clamp(d+Math.sin(yaw)*v*Math.min(age,.2),-13.55,13.55);
+    const p=race.track.sample(s),now=s+(v*duration+.5*c.accel*duration*duration)*Math.cos(yaw)/clamp(1-d*p.k,.78,1.23),side=clamp(d+Math.sin(yaw)*v*Math.min(age,.2),-16.6,16.6);
     const ds=now-c.s,dd=side-c.d,far=Math.abs(ds)>35||Math.abs(dd)>9||jump!==(c.jump||0);
     if(far){c.s=now;c.d=side;c.yaw=yaw;c.err={s:0,d:0,yaw:0};c.prev=null;if(jump!==(c.jump||0))c.soft=2}
     else c.err={s:ds,d:dd,yaw:yaw-c.yaw};
     if(c.boxLap&&Number.isFinite(pitTime)){
-      const active=pitTime>0&&pitTime<12.4&&Math.abs(entryD)<=13.6&&Math.abs(entryS-c.boxLap*race.track.L+222)<4;
+      const active=pitTime>0&&pitTime<60&&Math.abs(entryD)<=16.7&&held>=0&&held<=PIT.hold;
       if(active||c.pit)c.soft=1.5;
-      c.pit=active?{t:pitTime,s:entryS,d:entryD}:null;
+      c.pit=active?{t:pitTime,hold:held,d:entryD}:null;
       c.served=served===1;c.tyre=Number.isFinite(tyre)?clamp(tyre,0,1):1;
     }
     if(brake>.1)c.accel=Math.min(c.accel,0);
@@ -99,7 +99,7 @@ class ClaudeLink{
     if(m.t==='quick'){const r=this.rooms().find(r=>r.n<MAX_PLAYERS);m=r?{...m,t:'join',code:r.code}:{...m,t:'create'}}
     const code=m.t==='create'?newCode():m.code;
     try{
-      const room=await this.api.join('apex8p1-'+code.toLowerCase());
+      const room=await this.api.join('apex81-'+code.toLowerCase());
       if(this.closed)return room.leave();
       this.r=room;this.code=code;this.rec=null;this.sent={};this.gone=new Set();
       await room.presence({driver:this.driver});
@@ -195,7 +195,7 @@ class ClaudeLink{
 // Internet rooms without a server of your own: browsers connect to each other directly (WebRTC). A free public service
 // (PeerJS cloud) only introduces them. If a network blocks the direct link, relay.js carries the race instead. The host's browser runs the same room code as the Node server.
 // To use your own introduction server, set PEER, for example {host:'peer.example.com',port:443,path:'/',secure:true}.
-const PEER=globalThis.APEX_PEER||{config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}],sdpSemantics:'unified-plan'}},PREFIX='apexgp8p1-',QUICK=['QKAA','QKBB','QKCC','QKDD'];
+const PEER=globalThis.APEX_PEER||{config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}],sdpSemantics:'unified-plan'}},PREFIX='apexgp81-',QUICK=['QKAA','QKBB','QKCC','QKDD'];
 let library=null;
 const loadPeer=()=>library||=import('./lib/peerjs.js').then(()=>{const P=globalThis.peerjs?.Peer||globalThis.Peer;if(!P)throw new Error('missing');return P}).catch(e=>{library=null;throw e});
 class PeerLink{
@@ -234,7 +234,7 @@ class PeerLink{
     if(this.closed)return this.peer?.destroy();
     const core=this.core=createRooms(),me=this.self={room:null,heard:0,link:this,tx:msg=>queueMicrotask(()=>this.take(msg))},guests=new Map();
     // Guests who cannot connect directly arrive here. Positions go out in one bundle for all of them, about 12 times a second.
-    const base='apexgp8p1/'+m.code+'/',far=new Map(),bundle=new Map();
+    const base='apexgp81/'+m.code+'/',far=new Map(),bundle=new Map();
     const relay=this.relay=new Relay([base+'h/+'],base+'a',{keep:true,
      message:(topic,msg,line)=>{
       const id=topic.slice(base.length+2);if(!/^[a-z0-9]{9}$/.test(id))return;let g=far.get(id);
@@ -282,7 +282,7 @@ class PeerLink{
       const second=setTimeout(()=>viaRelay(),this.peer&&!hurry?3000:0);
       const viaRelay=()=>{
         if(over||relay||this.closed)return;
-        const id=randomId(),base='apexgp8p1/'+code+'/',up=base+'h/'+id,seenA=new Set(),seenG=new Set();let joined=false,last=0,count=1;
+        const id=randomId(),base='apexgp81/'+code+'/',up=base+'h/'+id,seenA=new Set(),seenG=new Set();let joined=false,last=0,count=1;
         const conn={relay:true,get open(){return relay.ready},close(){relay.close()},send:x=>{if(x.t==='state'){const t=Date.now();if(t-last<78)return;last=t}x={...x,n:++count};for(const l of relay.lines)if(l.ready&&!(x.t==='state'&&l.busy))l.send(up,x)}};
         relay=this.relay=new Relay([base+'g/'+id,base+'a'],up,{keep:true,
           // The host may still be opening its own line, so knock again until someone answers.
@@ -345,7 +345,7 @@ class PeerLink{
     const line=m.t==='state'&&this.fast?.open?this.fast:this.main;
     try{if(line?.open&&(m.t!=='state'||(line.dataChannel?.bufferedAmount||0)<60000))line.send(m)}catch{}
   }
-  close(){if(this.closed)return;try{this.send({t:'leave'})}catch{}this.closed=true;clearInterval(this.timer);clearInterval(this.flush);const p=this.peer,y=this.relay;setTimeout(()=>{p?.destroy();if(y){if(this.core)for(const l of y.lines)l.send('apexgp8p1/'+this.code+'/a',{t:'bye',end:1});y.close()}},150)}
+  close(){if(this.closed)return;try{this.send({t:'leave'})}catch{}this.closed=true;clearInterval(this.timer);clearInterval(this.flush);const p=this.peer,y=this.relay;setTimeout(()=>{p?.destroy();if(y){if(this.core)for(const l of y.lines)l.send('apexgp81/'+this.code+'/a',{t:'bye',end:1});y.close()}},150)}
 }
 
 // True for a message that was already seen on the other line.
