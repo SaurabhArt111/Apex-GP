@@ -51,8 +51,8 @@ dialog.padask::backdrop{background:#02080ad9}.padask h2{margin:0 0 .55em;font:it
 @media(orientation:portrait){.pads{grid-template-columns:1fr 1fr}}@media(max-height:400px){.padask p{display:none}.pads button{padding:6px}.pads svg{width:min(100%,100px)}.ticks{margin:8px 0}.ticks button{min-height:40px}.padask .go{min-height:44px}}
 
 /* Joining and the connection test */
-.steps{list-style:none;margin:0 0 1.2em;padding:0;display:grid;gap:.45em}.steps li{position:relative;padding:.6em .9em .6em 2.7em;border-radius:.4em;background:#ffffff0f;color:#9db4b8;font-weight:700}
+.steps{list-style:none;margin:.9em 0 1.2em;padding:0;display:grid;gap:.45em}.steps li{position:relative;padding:.6em .9em .6em 2.7em;border-radius:.4em;background:#ffffff0f;color:#9db4b8;font-weight:700}
 .steps li:before{content:'';position:absolute;left:.9em;top:50%;width:1em;height:1em;margin-top:-.5em;border-radius:50%;border:2px solid #ffffff40;box-sizing:border-box}
 .steps .now{color:#fff}.steps .now:before{border-color:#ffffff30;border-top-color:var(--red);animation:spin .9s linear infinite}.steps .ok{color:#fff}.steps .ok:before{background:#2ecf8f;border-color:#2ecf8f}.steps .no:before{background:#ff5a4d;border-color:#ff5a4d}
-@keyframes spin{to{transform:rotate(1turn)}}.steps.big b{display:block}.steps small{font-weight:500;color:#a9c2c6}
+@keyframes spin{to{transform:rotate(1turn)}}.steps .soft:before{background:#ffc53a;border-color:#ffc53a}#reach{margin:.2em 0 .8em;display:flex;align-items:center;gap:.6em}#reach i{flex:none;width:.7em;height:.7em;border-radius:50%;background:#ffc53a}#reach i.ok{background:#2ecf8f}#reach i.no{background:#ff5a4d}.steps.big b{display:block}.steps small{font-weight:500;color:#a9c2c6}
 .install ol{margin:0 0 1.2em;padding-left:1.3em;line-height:1.55;color:#fff}.install li{padding:.15em 0}

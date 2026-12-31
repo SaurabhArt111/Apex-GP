@@ -70,11 +70,11 @@ const pitText=()=>pitsOn()?'<p class="tip pitinfo">Nobody stops on a fixed lap. 
 // Shows which ways to other players are open from this network.
 function netTest(){
  const d=document.createElement('dialog');d.className='outside nettest';
- const names={intro:['Meeting service','Finds rooms by their code'],direct:['Direct link','Fastest, player to player'],relay:['Internet relay','Backup when networks block each other']};
+ const names={intro:['Meeting service','Finds rooms by their code'],direct:['Direct link','Fastest, player to player'],relay:['Internet relay','Backup when networks block each other'],room:['Test room','Opens a room and joins it through the relay']};
  d.innerHTML='<h2>Connection test</h2><ul class="steps big">'+Object.entries(names).map(([k,[n,t]])=>'<li class="now" data-k="'+k+'"><b>'+n+'</b><small>'+t+'</small></li>').join('')+'</ul><p class="verdict">Checking…</p><div><button class="yes">Close</button></div>';
  d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();d.onkeydown=e=>{if(e.code!=='Escape')e.stopPropagation()};document.body.append(d);d.showModal?d.showModal():d.setAttribute('open','');
- testConnection((k,ok,info)=>{const li=d.querySelector('[data-k='+k+']');li.className=ok?'ok':'no';li.querySelector('small').textContent=k==='relay'?(info?'Works, '+info[0]+' ms, '+info[1]+' of 4 servers':'Blocked by this network'):k==='direct'?(info==='easy'?'Works from this network':info==='hard'?'Unlikely from this network':'Blocked by this network'):ok?'Works':'Blocked by this network'})
- .then(o=>d.querySelector('.verdict').textContent=o.relay||o.intro&&o.direct==='easy'?'Online racing works from here. Your friend can run the same test.':o.intro?'Only some friends can reach you from here. Try mobile data instead of this Wi-Fi, or the other way round.':'This network blocks online racing. Try mobile data or another Wi-Fi.');
+ testConnection((k,ok,info)=>{const li=d.querySelector('[data-k='+k+']');li.className=ok?'ok':k==='direct'?'soft':'no';li.querySelector('small').textContent=k==='relay'?info.map(([h,ms])=>h.replace(/^(broker|mqtt)[.]/,'')+(ms===null?' no answer':' '+ms+' ms')).join(' · '):k==='room'?(ok?'Joined in '+(info.ms/1000).toFixed(1)+' s':'The room did not answer'+(typeof info.why==='string'?' ('+info.why+')':'')):k==='direct'?(info==='easy'?'Works from this network':info==='hard'?'Unlikely from this network, so the relay is used':'Blocked by this network, so the relay is used'):ok?'Works':'Blocked by this network'})
+ .then(o=>d.querySelector('.verdict').textContent=o.room?'Online racing works from here, also with friends on other networks. Let your friend run the same test.':o.intro&&o.direct==='easy'?'Direct links work from here, the relay does not. Some friends may not get in.':'This network blocks online racing. Try mobile data or another Wi-Fi.');
 }
 function hub(){
  const entry=(a,ico,title,desc)=>'<button data-do="'+a+'" class="nav mpchoice">'+ic(ico)+'<span><b>'+title+'</b><small>'+desc+'</small></span>'+ic('next')+'</button>';
@@ -108,13 +108,14 @@ function lobby(){
  const setup=room.host?rows(['track','laps',...pitKeys(),'guide','ai',...(o.ai?['skill']:[]),'open']):'<div class="rows"><div class="row trackrow">'+trackLine(tracks[o.track])+'</div></div><p class="tip">'+o.laps+(o.laps===1?' lap':' laps')+' &nbsp; / &nbsp; '+o.ai+' AI'+(o.pits&&o.laps>=3?' &nbsp; / &nbsp; Pit stops':'')+'</p>';
  const ask=room.started?'':roomInvite(room);
  const route=net?.link?.relayed?'<p class="tip">Connected through the internet relay, because a direct link between your networks was not possible.</p>':'';
- return pane('Share this code','Room '+escape(room.code),ask+list+(room.started?'':rows(['car',...(room.opts.pits&&room.opts.laps>=3&&!room.host?['tyre','pitcall']:[])]))+'<div style="height:.5em"></div>'+route+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code and keep this page open: if you switch to another app, come back before your friend joins. You can also start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
+ return pane('Share this code','Room '+escape(room.code),ask+(room.host&&!room.started&&net?.kind==='peer'?reachLine():'')+list+(room.started?'':rows(['car',...(room.opts.pits&&room.opts.laps>=3&&!room.host?['tyre','pitcall']:[])]))+'<div style="height:.5em"></div>'+route+setup+(room.started?'<p class="tip">A race is running. You are in the next one.</p>':room.host?primary('netstart','Start race')+(room.players.length<2?'<p class="tip">Nobody else is here yet. Share the code and keep this page open: if you switch to another app, come back before your friend joins. You can also start and race the AI.</p>':''):'<p class="tip busy">Waiting for the host to start.</p>'));
 }
 const askRooms=()=>{if(page==='online'&&!net?.room&&net?.link)net.send({t:'list'})};
 function onNet(m){
  if(m.t==='room'){if(m.host)Object.assign(cfg,cleanOptions(m.opts));netError=wait='';if(page==='online')show('online',focus);else if(online&&!m.started){endRace();show('online',0)}}
  else if(m.t==='rooms'){const k=JSON.stringify(m.rooms);if(k!==JSON.stringify(openRooms)){openRooms=m.rooms;if(page==='online'&&!net.room&&document.activeElement?.id!=='roomcode')show('online',focus)}}
- else if(m.t==='step'){joinSteps={...joinSteps,[m.k]:m.ok};if(m.k==='relay'&&m.ok)for(const k of ['intro','direct'])if(joinSteps[k]===null)joinSteps[k]=null;if(page==='online'&&!net?.room&&wait)show('online',focus)}
+ else if(m.t==='step'){joinSteps={...joinSteps,[m.k]:m.ok};if(m.k==='room'&&m.ok&&wait)wait='Room '+(net?.wanted||'')+' found. Connecting…';if(page==='online'&&!net?.room&&wait)show('online',focus)}
+ else if(m.t==='reach'){reach=m;const e=$('#reach');if(e)e.outerHTML=reachLine()}
  else if(m.t==='error'){joinSteps=null;netError=m.msg;wait='';net.close();if(page==='online')show('online',0);else if(online){home();toast(m.msg)}}
  else if(m.t==='start')startOnline(m);
  else if(m.t==='loading'){loadState=m.list;loadList()}
@@ -139,17 +140,20 @@ function onNet(m){
   if(online){home();toast('Connection to the room was lost')}else if(page==='online')show('online',0);
  }
 }
-let stages=[],joinSteps=null;
-const STEP={intro:'Meeting service',direct:'Direct link',relay:'Internet relay'};
+let stages=[],joinSteps=null,reach=null;
+// For the host: can friends get in right now?
+const reachLine=()=>'<p class="tip" id="reach" role="status"><i class="'+(!reach?'':reach.intro||reach.relay?'ok':'no')+'"></i>'+(!reach?'Opening the room to the internet…':reach.relay?'Friends can join from any network ('+reach.relay+' relay'+(reach.relay>1?'s':'')+' working)':reach.intro?'Friends can join with a direct link. The internet relay is not connected yet':'Not reachable at the moment. Connecting again…')+'</p>';
+const STEP={intro:'Meeting service',room:'Room found',direct:'Direct link',relay:'Internet relay'};
 const stepList=()=>joinSteps?'<ul class="steps">'+Object.entries(STEP).map(([k,n])=>'<li class="'+(k in joinSteps?joinSteps[k]===true?'ok':joinSteps[k]===false?'no':'now':'')+'">'+n+'</li>').join('')+'</ul>':'';
 // Says what is going on while a room is being looked for, instead of one word for twenty seconds.
 function stage(first){
  stages.forEach(clearTimeout);stages=[];if(first.t!=='join'&&first.t!=='quick')return;
- const say=(ms,text)=>stages.push(setTimeout(()=>{if(wait&&page==='online'&&!net?.room){wait=text;show('online',focus)}},ms));
+ const say=(ms,text)=>stages.push(setTimeout(()=>{if(wait&&page==='online'&&!net?.room){wait=typeof text==='string'?text:text();show('online',focus)}},ms)),found=()=>joinSteps?.room===true;
  if(first.t==='quick')return say(9000,'Still looking. A new room opens if nobody is waiting.');
- say(5000,'Your networks do not see each other directly. Trying the internet relay…');say(13000,'Nobody answers in room '+first.code+' yet. If your friend is still in a chat app, ask them to go back to the game.');say(40000,'Still trying room '+first.code+'. Check the four letters with your friend.');
+ say(4000,()=>found()?'Room '+first.code+' found. Connecting…':'Looking for room '+first.code+'…');
+ for(const ms of [11000,22000,40000,58000])say(ms,()=>found()?'Room '+first.code+' exists, but your friend\'s game is not answering. Ask them to bring the game back to the front of their screen.':'No open room '+first.code+' yet. Check the four letters, and ask your friend to keep the room open on their screen.');
 }
-function connect(first,text='Connecting…'){netError='';joinSteps=first.t==='join'?{}:null;wait=text;stage(first);net||=new Net(onNet);net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
+function connect(first,text='Connecting…'){netError='';joinSteps=first.t==='join'?{}:null;if(first.t!=='list')reach=null;wait=text;stage(first);net||=new Net(onNet);net.wanted=first.code;net.open(first);if(page==='online'&&first.t!=='list')show('online',focus)}
 const inviteLink=()=>linkFor(location.href,net.room.code);
 async function sendInvite(){
  const url=inviteLink(),text='Race me in Apex GP. Room code '+net.room.code;

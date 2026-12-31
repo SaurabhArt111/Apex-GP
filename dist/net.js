@@ -4,7 +4,7 @@
 // Every player drives their own car, all share one race clock, and AI cars are driven by the host.
 import {clamp,circuits} from './simulation.js';
 import {CARS} from './cars.js';
-import {Relay,randomId} from './relay.js';
+import {Relay,relayServers,every,randomId} from './relay.js';
 
 export const MAX_PLAYERS=8,MAX_CARS=12;
 const int=(v,a,b,f)=>Number.isInteger(v)&&v>=a&&v<=b?v:f, pick=(v,list,f)=>list.includes(v)?v:f;
@@ -196,7 +196,7 @@ class ClaudeLink{
 // Internet rooms without a server of your own: browsers connect to each other directly (WebRTC). A free public service
 // (PeerJS cloud) only introduces them. If a network blocks the direct link, relay.js carries the race instead. The host's browser runs the same room code as the Node server.
 // To use your own introduction server, set PEER, for example {host:'peer.example.com',port:443,path:'/',secure:true}.
-const PEER=globalThis.APEX_PEER||{config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}],sdpSemantics:'unified-plan'}},PREFIX='apexgp90-',BASE='apexgp90/',OLDER=['apexgp81/'],QUICK=['QKAA','QKBB','QKCC','QKDD'];
+const PEER=globalThis.APEX_PEER||{config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}],sdpSemantics:'unified-plan'}},WIRE=90,PREFIX='apexgp90-',BASE='apexgp90/',OLDER=['apexgp81/'],QUICK=['QKAA','QKBB','QKCC','QKDD'];
 let library=null;
 const loadPeer=()=>library||=import('./lib/peerjs.js').then(()=>{const P=globalThis.peerjs?.Peer||globalThis.Peer;if(!P)throw new Error('missing');return P}).catch(e=>{library=null;throw e});
 class PeerLink{
@@ -238,8 +238,11 @@ class PeerLink{
     // Guests who cannot connect directly arrive here. Positions go out in one bundle for all of them, about 12 times a second.
     const base=BASE+m.code+'/',far=new Map(),bundle=new Map();
     const wrong=OLDER.map(o=>o+m.code+'/');
-    const relay=this.relay=new Relay([base+'h/+',...wrong.map(o=>o+'h/+')],base+'a',{keep:true,
+    const relay=this.relay=new Relay([base+'h/+',...wrong.map(o=>o+'h/+')],{topic:base+'info',text:'',keep:true},{keep:true,
+     // A note that stays at the service while this room is open. Guests see at once that the room exists, even if this page is asleep.
+     up:l=>{l.echo=Date.now();l.sure=false;l.asked=0;l.send(base+'info',{t:'info',v:WIRE,at:Date.now()},true)},
      message:(topic,msg,line)=>{
+      if(topic===base+'h/-'){line.echo=Date.now();line.sure=true;return}
       // Somebody with an older game knocks: say why it does not work instead of staying silent.
       const old=wrong.find(o=>topic.startsWith(o));
       if(old){const id=topic.slice(old.length+2);if(/^[a-z0-9]{9}$/.test(id)&&msg.t==='join')line.send(old+'g/'+id,{t:'error',n:1,msg:'This room uses version 9. Close the game and open it again to update.'});return}
@@ -247,11 +250,13 @@ class PeerLink{
       if(!g){
        if(!['join','resume'].includes(msg.t)||far.size>30)return;
        // Everything goes over every service this guest is heard on. Numbers weed out the copies, so one service failing goes unnoticed.
-       g={lines:new Map(),seen:new Set(),n:0,live:true};far.set(id,g);const conn=g.conn={};
-       conn.player={room:null,heard:0,link:g,cut:()=>{g.live=false;far.delete(id)},tx:x=>{if(x.t==='state'){bundle.set(x.cars[0][0],x);return}const y={...x,n:++g.n};for(const l of g.lines.keys())l.send(base+'g/'+id,y)}};
+       g={lines:new Map(),seen:new Set(),n:0,live:true,sent:[]};far.set(id,g);const conn=g.conn={};
+       conn.player={room:null,heard:0,link:g,cut:()=>{g.live=false;far.delete(id)},tx:x=>{if(x.t==='state'){bundle.set(x.cars[0][0],x);return}const y={...x,n:++g.n};if(x.t!=='pong'){g.sent.push(y);if(g.sent.length>8)g.sent.splice(1,1)}for(const l of g.lines.keys())l.send(base+'g/'+id,y)}};
       }
       if(msg.t==='bye'){g.lines.delete(line);if(!g.lines.size){far.delete(id);g.live=false;core.drop(g.conn.player,g)}return}
-      g.lines.set(line,g.at=Date.now());if(fresh(g.seen,msg.n))return;
+      g.lines.set(line,g.at=Date.now());
+      // Knocking again means our answer got lost on the way: say it once more.
+      if(fresh(g.seen,msg.n)){if(['join','resume'].includes(msg.t)&&g.sent.length&&!(Date.now()-g.told<900)){g.told=Date.now();for(const y of g.sent)line.send(base+'g/'+id,y)}return}g.told=Date.now();
       if(msg.t!=='create'&&msg.t!=='quick')try{core.handle(g.conn,msg)}catch{}
       if(msg.t==='leave')far.delete(id);
      }});
@@ -271,7 +276,10 @@ class PeerLink{
       if(!fast)c.on('close',()=>{const h=guests.get(c.peer);if(h?.main===c){h.live=false;core.drop(h.conn.player,c)}});
       c.on('error',()=>{});
     });
-    let beat=Date.now();this.timer=setInterval(()=>{core.watch();const t=Date.now();if(t-beat>2500)for(const h of [...guests.values(),...far.values()])h.at=t;beat=t;for(const [id,h] of far)if(t-h.at>12000){far.delete(id);h.live=false;core.drop(h.conn.player,h)}for(const h of guests.values())if(h.live&&t-h.at>12000){h.live=false;h.main.close();core.drop(h.conn.player,h.main)}},1000);
+    let beat=Date.now(),reach='';this.stop=every(()=>{
+      // The host knocks on its own door through every service. A line that stops delivering is opened again.
+      const at=Date.now();for(const l of relay.lines)if(l.ready){if(at-beat>2500)l.echo=at;if(at-l.asked>=(l.sure?8000:2000)){l.asked=at;l.send(base+'h/-',{t:'self'})}if(at-l.echo>26000)l.drop()}
+      const now=[!!this.peer?.open&&!this.peer.disconnected,relay.lines.filter(l=>l.ready&&l.sure).length],key=now.join();if(key!==reach){reach=key;this.net.on({t:'reach',intro:now[0],relay:now[1]})}core.watch();const t=Date.now();if(t-beat>2500)for(const h of [...guests.values(),...far.values()])h.at=t;beat=t;for(const [id,h] of far)if(t-h.at>12000){far.delete(id);h.live=false;core.drop(h.conn.player,h)}for(const h of guests.values())if(h.live&&t-h.at>12000){h.live=false;h.main.close();core.drop(h.conn.player,h.main)}});
   }
   // true when in, 'none' when nobody has that code, 'slow' when the two networks cannot reach each other, else the host's answer.
   // The direct way starts first. After three seconds without an answer the relay is tried as well, and the first to answer wins.
@@ -281,22 +289,25 @@ class PeerLink{
     const again=m.t==='resume',hurry=again&&this.relayed;
     this.code=code;this.relay?.close();this.relay=null;this.relayed=hurry;
     return new Promise(done=>{
-      let over=false,missing=!this.peer,c=null,relay=null,seen=false;const say=again?m:{...m,t:'join',code};
-      const end=(r,by)=>{if(over)return;over=true;clearTimeout(wait);clearTimeout(second);if(this.peer)this.peer.said=null;
+      let over=false,found=false,missing=!this.peer,c=null,relay=null,seen=false;const say=again?m:{...m,t:'join',code};
+      const end=(r,by)=>{if(over)return;over=true;clearTimeout(wait);clearTimeout(second);clearInterval(look);if(this.peer)this.peer.said=null;
         if(by!=='direct')c?.close();if(by!=='relay'){if(relay){if(!again)for(const l of relay.lines)l.send(relay.up,{t:'leave'});relay.close()}if(this.relay===relay)this.relay=null}done(r)};
       const wait=setTimeout(()=>end(missing?'none':'slow'),limit);
-      const start=conn=>{this.main=conn;this.heard=Date.now();this.ping();clearInterval(this.timer);this.timer=setInterval(()=>this.ping(),1000)};
-      const second=setTimeout(()=>viaRelay(),this.peer&&!hurry?3000:0);
+      const start=conn=>{this.main=conn;this.heard=Date.now();this.ping();this.stop?.();this.stop=every(()=>this.ping())};
+      const second=setTimeout(()=>viaRelay(),this.peer&&!hurry?2000:0);
+      // Did the host's browser answer the direct call? Then the room exists, whatever the networks do with the link itself.
+      const look=setInterval(()=>{if(!found&&c?.peerConnection?.remoteDescription){found=true;this.step('room',true)}},500);
       const viaRelay=()=>{
         if(over||relay||this.closed)return;
         const id=randomId(),base=BASE+code+'/',up=base+'h/'+id,seenA=new Set(),seenG=new Set();let joined=false,last=0,count=1;
         this.step('relay');
         const conn={relay:true,get open(){return relay.ready},close(){relay.close()},send:x=>{if(x.t==='state'){const t=Date.now();if(t-last<78)return;last=t}x={...x,n:++count};for(const l of relay.lines)if(l.ready&&!(x.t==='state'&&l.busy))l.send(up,x)}};
-        relay=this.relay=new Relay([base+'g/'+id,base+'a',...OLDER.map(o=>o+code+'/g/'+id)],up,{keep:true,
+        relay=this.relay=new Relay([base+'g/'+id,base+'a',base+'info',...OLDER.map(o=>o+code+'/g/'+id)],{topic:up,text:'{"t":"bye"}'},{keep:true,
           // The host may still be opening its own line, so knock again until someone answers.
           up:l=>{this.step('relay',true);const knock=()=>{if(!joined&&!over&&l.ready){l.send(up,{...say,n:1});if(!again)for(const o of OLDER)l.send(o+code+'/h/'+id,{...say,n:1});setTimeout(knock,2500)}};knock()},
           message:(topic,x,l)=>{
             if(over&&this.main!==conn)return;const all=topic===base+'a';
+            if(topic===base+'info'){if(!over&&x.t==='info'&&Math.abs(Date.now()-x.at)<864e5){found=true;this.step('room',true);if(x.v!==WIRE)end('Your friend has another version of the game. Close it on both sides and open it again to update.')}return}
             const old=OLDER.find(o=>topic.startsWith(o));if(old){if(!over){l.send(old+code+'/h/'+id,{t:'leave'});end('Your friend has an older version of the game. Both of you need version 9: close the game and open it again.')}return}
             if(all&&x.t==='bye'){if(x.end&&joined)this.lostMain(conn);return}
             if(fresh(all?seenA:seenG,x.n))return;
@@ -309,9 +320,9 @@ class PeerLink{
       };
       if(!this.peer)return;
       const reach=()=>{
-      if(over||this.closed||this.peer.destroyed)return;this.step('direct');
+      if(over||this.closed||this.peer.destroyed)return;if(!missing)this.step('direct');
       const c1=c=this.peer.connect(PREFIX+code,{label:'main',reliable:true,serialization:'json'});if(!c1)return;
-      this.peer.said=e=>{if(e.type==='peer-unavailable'){missing=true;this.step('direct',false);viaRelay();if(patient)setTimeout(()=>{if(!over){c1.close();reach()}},4000);else setTimeout(()=>end('none'),4500)}};
+      this.peer.said=e=>{if(e.type==='peer-unavailable'){missing=!found;this.step('direct',false);if(!found)this.step('room',false);viaRelay();if(patient)setTimeout(()=>{if(!over){c1.close();reach()}},4000);else setTimeout(()=>end('none'),4500)}};
       c.on('open',()=>{
         if(over||c!==c1)return c1.close();
         missing=false;c.send(say);const f=this.peer.connect(PREFIX+code,{label:'fast',reliable:false,serialization:'json'});f.on('data',d=>{if(this.main===c)this.take(d)});f.on('error',()=>{});c.quick=f;
@@ -329,7 +340,7 @@ class PeerLink{
   // Mid-race drop: try to get back to the same seat before giving up.
   async lostMain(from){
     if(from&&this.main!==from||this.losing)return;
-    this.losing=true;clearInterval(this.timer);this.main=null;if(this.closed)return;
+    this.losing=true;this.stop?.();this.main=null;if(this.closed)return;
     if(this.token&&this.net.racing){
       this.net.on({t:'reconnecting'});const until=Date.now()+18000;
       while(Date.now()<until&&!this.closed){
@@ -366,7 +377,7 @@ class PeerLink{
     const line=m.t==='state'&&this.fast?.open?this.fast:this.main;
     try{if(line?.open&&(m.t!=='state'||(line.dataChannel?.bufferedAmount||0)<60000))line.send(m)}catch{}
   }
-  close(){if(this.closed)return;try{this.send({t:'leave'})}catch{}this.closed=true;if(this.awake){removeEventListener('visibilitychange',this.awake);removeEventListener('online',this.awake)}clearInterval(this.timer);clearInterval(this.flush);const p=this.peer,y=this.relay;setTimeout(()=>{p?.destroy();if(y){if(this.core)for(const l of y.lines)l.send(BASE+this.code+'/a',{t:'bye',end:1});y.close()}},150)}
+  close(){if(this.closed)return;try{this.send({t:'leave'})}catch{}this.closed=true;if(this.awake){removeEventListener('visibilitychange',this.awake);removeEventListener('online',this.awake)}this.stop?.();clearInterval(this.flush);const p=this.peer,y=this.relay;setTimeout(()=>{p?.destroy();if(y){if(this.core)for(const l of y.lines){l.send(BASE+this.code+'/a',{t:'bye',end:1});l.send(BASE+this.code+'/info',null,true)}y.close()}},150)}
 }
 
 // True for a message that was already seen on the other line.
@@ -383,11 +394,18 @@ export async function testConnection(say){
       const by={};for(const f of found){const [a,b]=f.split('/');(by[b]||=new Set()).add(a)}
       return found.length?Object.values(by).some(s=>s.size>1)?'hard':'easy':'none'}catch{return 'none'}
   })().then(v=>{out.direct=v;say('direct',v==='easy',v)});
-  const relay=new Promise(ok=>{
-    const id=randomId(),topic=BASE+'test/'+id,t0=new Map();let best=null;const r=new Relay([topic],null,{up:l=>{t0.set(l,performance.now());l.send(topic,{t:'echo'})},message:(t,m,l)=>{const ms=Math.round(performance.now()-t0.get(l));if(best===null){best=ms;setTimeout(()=>{const n=r.lines.filter(l=>l.ready).length;r.close();ok([best,n])},900)}}});
-    setTimeout(()=>{if(best===null){r.close();ok(null)}},9000);
-  }).then(v=>{out.relay=v;say('relay',!!v,v)});
-  await Promise.all([intro,direct,relay]);return out;
+  // Every relay service on its own: send ourselves a message and time it.
+  const relay=Promise.all(relayServers.map(url=>new Promise(ok=>{
+    const topic=BASE+'test/'+randomId();let at=0,over=false;const r=new Relay([topic],null,{up:l=>{at=performance.now();l.send(topic,{t:'echo'})},message:()=>end(Math.round(performance.now()-at))},[url]);
+    const end=v=>{if(over)return;over=true;r.close();ok([new URL(url).hostname,v])};setTimeout(()=>end(null),9000);
+  }))).then(v=>{out.relay=v.some(x=>x[1]!==null);say('relay',out.relay,v)});
+  // Then the real thing: open a room, and join it through the relay as a second player.
+  const room=relay.then(async()=>{
+    if(!out.relay)return {ok:false};
+    const stub=()=>({on(){},receive(){},clock:new Clock(),room:null}),host=new PeerLink(stub()),guest=new PeerLink(stub()),code=newCode();host.mine=()=>Promise.reject({type:'skip'});
+    try{await host.host({t:'create',code,name:'Test',opts:{open:0}});const t=performance.now(),r=await guest.join(code,{name:'Test 2'},12000);return {ok:r===true,ms:Math.round(performance.now()-t),why:r}}catch(e){return {ok:false,why:String(e?.message||e?.type)}}finally{guest.close();setTimeout(()=>host.close(),300)}
+  }).then(v=>{out.room=v.ok;say('room',v.ok,v)});
+  await Promise.all([intro,direct,relay,room]);return out;
 }
 
 let claudeRoom=null;

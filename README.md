@@ -1,6 +1,6 @@
-# Apex GP 9.0
+# Apex GP 9.1
 
-[Read the 9.0 update notes](Apex-GP-v9-Updates.md).
+[Read the 9.1 update notes](Apex-GP-v9-Updates.md).
 
 This build is for noncommercial use (see the model credits). Everyone in a room needs the same version.
 
@@ -77,7 +77,7 @@ In full screen, Esc goes one step back. Press F or the full screen button to lea
 
 ## Online across networks
 
-Players on different networks connect directly when possible, otherwise through public message relays. **Multiplayer, Connection test** shows which ways are open. The host must keep the game visible while friends join. The relays are free public services without a guarantee; set `globalThis.APEX_RELAY` and `globalThis.APEX_PEER` before `main.js` to use your own.
+Players on different networks connect directly when possible, otherwise through public message relays. **Multiplayer, Connection test** shows which ways are open and then opens a room and joins it through the relay. The host's room page shows whether friends can get in. The host must keep the game visible while friends join. The relays are free public services without a guarantee; set `globalThis.APEX_RELAY` and `globalThis.APEX_PEER` before `main.js` to use your own.
 
 ## Build and test
 
